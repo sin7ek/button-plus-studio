@@ -1,6 +1,6 @@
 # Button+ Studio — development handover
 
-Version: 0.6.0 development preview. Repository: sin7ek/button-plus-studio.
+Version: 0.7.0 development preview. Repository: sin7ek/button-plus-studio.
 
 ## Design decisions
 Keep original firmware and HA MQTT discovery. Studio is a configuration/editor/runtime layer, not a separate broker. Native page navigation; HA performs explicit entity actions. Preserve existing config through import/export. Default runtime disabled. No automatic changes upon install/import.
@@ -26,3 +26,5 @@ Observed topics:
 Tester confirmed v0.5.0 event monitor on V1 firmware 3.1.7: click, release, shortpress and repeated longpress. Reported light action and RGB not working. 0.5.1 adds per-event result, direct confirmed HA service test and explicit RGB publish tests, and normalizes RGB topic payload field. Both physical routes remain unconfirmed.
 
 Tester confirmed v0.5.1 physical shortpress action after enabling runtime; native wall LED worked manually with on/brightness/rgb commands. 0.6.0 implements native RGB rules including brightness per side, legacy migration and narrow global core.color editing. Front LED, automatic LED startup/reconnect behavior and color writes still require hardware verification.
+
+Tester reported 0.6.0 works. 0.7.0 adds conditional front/wall appearance rules with presets and independent brightness, optional other entities, scalar attributes/percent formatting, dynamic labels and allowlisted icons, bounded volume/dim actions, repeat throttling, Learn mode, and resource counts/optional HA heap sensor. Actual front LED automatic behavior, dynamic topic rendering, HA service execution and memory sensor availability need hardware validation. Virtual pages and measured memory delta remain deferred.

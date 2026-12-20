@@ -1,6 +1,6 @@
 # Button+ Studio
 
-Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.6.0 is a development preview, not a production-ready HACS release.
+Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.7.0 is a development preview, not a production-ready HACS release.
 
 ## What is implemented
 
@@ -74,3 +74,13 @@ Use Test action to invoke a selected allowed HA service once with confirmation, 
 Firmware 3.x with default MQTT schema enabled uses native LED topics. Choose front or wall, two RGB colors and brightness (0–100; default 20). Test a color independently of runtime. Set LED rule and Save runtime with runtime enabled. On initial save/start and each changed color, Studio sends on, brightness and RGB in order; runtime messages are retained, test messages are not. Existing custom-topic LED bindings stay in legacy mode until Set LED rule is clicked again. If migrating removes an old Studio topic, Apply layout before saving runtime. Re-save runtime to reinitialize after a test or if the panel does not restore retained LED state after reboot. Avoid other automations writing the same LED topics. Wall LED native commands were physically confirmed manually on firmware 3.1.7; front LED and automated resync still need testing.
 
 Main text / label color edits the firmware-wide core.color value. The preview approximates the label color. Apply layout requires an explicit confirmation, stale-color check, fresh device core copy and readback verification. All other core fields are preserved. No individual label color topic is assumed. The color write is not yet physically validated.
+
+
+### 0.7.0 conditional feedback and bounded actions
+
+- A front or wall LED can use independent active/other colors and brightness. Add up to 24 priority conditions per side. First match wins; case-insensitive equals/contains, state or scalar HA attribute, optional different entity ID. Built-in audio color presets fill the color field; they are illustrative, not official brand assets. Choose e.g. WiiM entity, attribute source, contains Spotify and green, then Set LED rule and Save runtime. For Music Assistant use another explicit entity if the WiiM does not expose a distinguishing source.
+- Display bindings can use entity attributes, with raw or percent format (0–1 to 0–100). Native dynamic label/toplabel bindings use the same format. Optionally select SVG for one of six tiny generic icons, matched to a state or attribute; use sparingly on V1. Blank icon clears it. Dynamic label/icon MQTT topics are community-confirmed but not yet validated on the test hardware; retained values can persist when runtime is disabled or bindings are removed. Restore or override them before removing a binding if needed.
+- Select Studio actions media_player.volume_step_up/down or light.dim_up/down for explicit step, ceiling and minimum repeat interval. Defaults are 2%, 60%, 300 ms. Existing HA volume_up/down are still supported (HA default step, no Studio ceiling). volume_set targets an explicit percent with ceiling; volume_mute toggles the reported mute state. Repeated longpress/longrepeat events are throttled, non-repeat actions fire at most once until release/next click and concurrent actions on the same entity are skipped. No independent timer continues after release. Test at low volume before activating.
+- Learn button selects the next observed physical press in the editor; the preview highlights the recent button. It does not create bindings. MQTT events remain bounded.
+- Device resource monitor shows physical layout counts and SVG source size, not actual heap allocation. It displays matching HA memory sensors or an explicitly selected sensor if available. V1 firmware diagnostics without a corresponding HA sensor remain unavailable; no memory figure is fabricated. Virtual pages are deferred pending native navigation/display protocol validation.
+- Layout and stored runtime remain separate. Existing profiles migrate with default fields and retain prior custom/native LED transport. Only native labels/icons require default schema. No automatic firmware changes are performed.

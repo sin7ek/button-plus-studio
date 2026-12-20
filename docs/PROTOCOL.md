@@ -72,3 +72,7 @@ Observed MQTT IDs and HA MQTT device registry entries can suggest a panel. Only 
 ## 0.6.0 native LED and main color
 
 V1 firmware 3.1.7 manual test confirmed wall LED: buttonplus/<device>/button/<button>/led/wall/{on,brightness,rgb}/set, with on, 100, #00FF00 respectively. Front uses the analogous documented community topic pattern; physical front test pending. See https://gathering.tweakers.net/forum/list_messages/2201036/15. Studio sends all three sequentially for each new desired value, retained for runtime and non-retained for test. Legacy custom subscriptions remain supported. Global main color is a 24-bit integer in core.color; on explicit color edits only, the server copies freshly read core, changes color and verifies exact readback. Other core changes cannot be submitted by the editor.
+
+## 0.7.0 HA-hosted conditional feedback
+
+Native LED messages are unchanged. Rule evaluation, alternate entity dependencies, presets and brightness selection happen in HA. Dynamic text/icon commands use buttonplus/<device>/button/<button>/{label,toplabel,svg}/set; community evidence for svg/set: https://www.ivoschooneman.nl/posts/2026/jun./18/button-het-perfecte-smarthome-dashboard/index.html . Only a small allowlist of generated SVGs can be sent by runtime. These topics and retained empty-icon behavior still require V1 validation. Native virtual pages are not implemented.

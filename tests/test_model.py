@@ -79,3 +79,44 @@ class LEDTests(unittest.TestCase):
         old=model.validate_profile({"device_id":"test","leds":[{k:v for k,v in raw["leds"][0].items() if k not in ("transport","brightness")}]})["leds"][0]
         self.assertEqual(old["transport"],"custom")
         self.assertEqual(model.led_messages("test",old,"#00FF00"),[("buttonplus/studio/test/led/7-1/wall","#00FF00")])
+
+class ConditionalTests(unittest.TestCase):
+    def state(self,value,**attrs):
+        from types import SimpleNamespace
+        return SimpleNamespace(state=value,attributes=attrs)
+    def test_priority_and_independent_brightness(self):
+        raw={"device_id":"test","leds":[{"button":"7-1","side":"wall","entity":"media_player.wiim","active":"playing","on":"#00ff00","off":"#000000","transport":"native","brightness":20,"other_brightness":7,"conditions":[{"entity":"media_player.other","attribute":"app_name","value":"Music Assistant","operator":"contains","color":"#18bdf5","brightness":12},{"attribute":"source","value":"Spotify","operator":"contains","color":"#1ed760","brightness":30}]}]}
+        b=model.validate_profile(raw)["leds"][0]
+        self.assertEqual(model.led_appearance(b,self.state("playing",source="SPOTIFY connect")),("#1ED760",30))
+        self.assertEqual(model.led_appearance(b,self.state("playing",source="Spotify"),lambda _:self.state("playing",app_name="Music Assistant")),("#18BDF5",12))
+        self.assertEqual(model.led_appearance(b,self.state("paused")),("#000000",7))
+        self.assertEqual(model.tracked_entities(b),{"media_player.wiim","media_player.other"})
+    def test_attribute_percent_and_native_labels(self):
+        raw={"device_id":"test","labels":[{"button":"3-1","field":"label","entity":"media_player.wiim","attribute":"volume_level","format":"percent"}]}
+        b=model.validate_profile(raw)["labels"][0]
+        self.assertEqual(model.label_payload(b,self.state("playing",volume_level=.37)),"37")
+        self.assertEqual(model.label_topic("test",b),"buttonplus/test/button/3-1/label/set")
+        self.assertEqual(model.label_payload(b,self.state("unavailable",volume_level=.37)),"—")
+        self.assertEqual(model.label_payload(b,self.state("playing",volume_level=float("inf"))),"—")
+    def test_icon_allowlist(self):
+        raw={"device_id":"test","labels":[{"button":"3-1","field":"svg","entity":"media_player.wiim","value":"playing","active_icon":"play","other_icon":"pause"}]}
+        b=model.validate_profile(raw)["labels"][0]
+        self.assertIn("<svg",model.label_payload(b,self.state("playing")))
+        self.assertIn("<rect",model.label_payload(b,self.state("paused")))
+        self.assertEqual(model.label_topic("test",b),"buttonplus/test/button/3-1/svg/set")
+        raw["labels"][0]["active_icon"]="<script>"
+        with self.assertRaises(ValueError):model.validate_profile(raw)
+    def test_bounded_volume_and_repeat(self):
+        raw={"device_id":"test","bindings":[{"button":"6-1","entity":"media_player.wiim","event":"longpress","service":"media_player.volume_step_up","step":3,"maximum":60,"interval":300}]}
+        b=model.validate_profile(raw)["bindings"][0]
+        self.assertEqual(model.resolve_action(b,self.state("playing",volume_level=.59)),("media_player","volume_set",{"entity_id":"media_player.wiim","volume_level":.6}))
+        self.assertEqual(model.resolve_action(b,self.state("playing",volume_level=.7))[2]["volume_level"],.7)
+        self.assertFalse(model.repeat_allowed(b,"longpress",10,10.2,True))
+        self.assertTrue(model.repeat_allowed(b,"longpress",10,10.31,True))
+        self.assertFalse(model.repeat_allowed({"service":"light.toggle"},"longpress",10,11,True))
+        with self.assertRaises(ValueError):model.resolve_action(b,self.state("playing"))
+    def test_dim_and_mute(self):
+        b={"service":"light.dim_down","entity":"light.room","step":10,"maximum":60}
+        self.assertEqual(model.resolve_action(b,self.state("on",brightness=10))[1],"turn_off")
+        b={"service":"media_player.volume_mute","entity":"media_player.wiim"}
+        self.assertEqual(model.resolve_action(b,self.state("playing",is_volume_muted=False))[2]["is_volume_muted"],True)

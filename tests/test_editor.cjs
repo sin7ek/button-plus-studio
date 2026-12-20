@@ -62,3 +62,16 @@ studio.config.core.color=0xff0000;
 assert.ok(studio.layoutChanged);
 assert.equal(studio.changeSummary,"core");
 console.log("Native LED, legacy migration and main-color draft tests passed");
+
+studio.config.info.firmware="3.1.7";
+studio._hass={states:{"media_player.wiim":{state:"playing",attributes:{source:"Spotify Connect",volume_level:.42}}}};
+studio.setLedRule(studio.button(4,true),"wall","media_player.wiim","playing","#00ff00","#000000",20,5,"",[{attribute:"source",value:"spotify",operator:"contains",color:"#1ed760",brightness:12}]);
+assert.equal(studio.ledColor(studio.button(4),"wall"),"#1ed760");
+studio.profile.labels=[{button:studio.button(4).buttonid,field:"label",entity:"media_player.wiim",attribute:"volume_level",format:"percent"}];
+assert.equal(studio.dynamicText(studio.button(4),"label"),"42");
+studio.profile.labels.push({button:studio.button(4).buttonid,field:"svg",entity:"media_player.wiim",attribute:"",value:"playing",operator:"equals",active_icon:"play",other_icon:"pause"});
+assert.ok(studio.dynamicIcon(studio.button(4)).includes("<svg"));
+assert.ok(studio.renderLedEditor(studio.button(4)).includes('id="conditions"'));
+assert.ok(studio.actionParamsHTML("media_player.volume_step_up").includes("actInterval"));
+assert.ok(studio.memoryPanel().includes("Layout counts"));
+console.log("Conditional colors, dynamic text/icons, bounded action UI and memory panel tests passed");

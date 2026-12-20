@@ -2,6 +2,7 @@
 from pathlib import Path
 import logging
 import asyncio
+import time
 import aiohttp
 from collections import deque
 from datetime import datetime, timezone
@@ -19,7 +20,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .device import read_config, apply_layout
 from homeassistant.helpers.event import async_track_state_change_event
 from .const import DOMAIN, PANEL, VERSION
-from .model import parse_event, validate_profile, matching_action, action_status, display_topic, display_payload, parse_display_state, led_topic, led_payload, led_messages
+from .model import parse_event, validate_profile, matching_action, action_status, display_topic, display_payload, parse_display_state, led_topic, led_payload, led_messages, led_appearance, formatted_value, label_topic, resolve_action, repeat_allowed, REPEAT_ACTIONS, tracked_entities, label_payload
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,6 +39,9 @@ class Runtime:
         self.last = {}
         self.led_lock = asyncio.Lock()
         self.generation = 0
+        self.repeat_at = {}
+        self.held = set()
+        self.inflight = set()
 
     async def start(self):
         saved = await self.store.async_load() or {}
@@ -86,9 +90,26 @@ class Runtime:
         record = {"time":datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "device":device, "button":button, "event":event, "result":action_status(profile, button, event, retained)}
         self.events.appendleft(record)
         action = matching_action(profile, button, event)
+        key = (device, button)
+        if not retained and event in ("click", "release"):
+            self.held.discard(key)
         if action and not retained:
             record["action"] = action["service"] + " → " + action["entity"]
-            self.hass.async_create_task(self.execute(action, record))
+            now = time.monotonic()
+            entity = action["entity"]
+            repeat = event in ("longpress","longrepeat")
+            if repeat and not repeat_allowed(action,event,self.repeat_at.get(entity,-100),now,key in self.held):
+                record["result"] = "Repeat limited"
+                return
+            if entity in self.inflight:
+                record["result"] = "Previous action still running"
+                return
+            if repeat:
+                self.held.add(key)
+            if action["service"] in REPEAT_ACTIONS:
+                self.repeat_at[entity] = now
+            self.inflight.add(entity)
+            self.hass.async_create_task(self.execute_serial(action, record))
 
     @callback
     def receive_display(self, message):
@@ -102,14 +123,21 @@ class Runtime:
         if len(self.display_values[device]) > 128:
             self.display_values[device].pop(next(iter(self.display_values[device])))
 
-    async def execute(self, action, record=None):
-        domain, service = action["service"].split(".")
+    async def execute_serial(self, action, record):
         try:
-            if not self.hass.states.get(action["entity"]):
-                raise ValueError("HA entity not found")
+            await self.execute(action, record)
+        finally:
+            self.inflight.discard(action["entity"])
+
+    async def execute(self, action, record=None):
+        try:
+            state = self.hass.states.get(action["entity"])
+            if not state or state.state in ("unknown","unavailable"):
+                raise ValueError("HA entity not available")
+            domain, service, data = resolve_action(action, state)
             if not self.hass.services.has_service(domain, service):
                 raise ValueError("HA service not available")
-            await self.hass.services.async_call(domain, service, {"entity_id":action["entity"]}, blocking=True)
+            await self.hass.services.async_call(domain, service, data, blocking=True)
         except Exception as err:
             _LOGGER.exception("Button+ Studio action failed")
             result = "Failed: " + type(err).__name__ + ": " + str(err)[:160]
@@ -125,8 +153,10 @@ class Runtime:
         if self.untrack:
             self.untrack()
             self.untrack = None
-        entities = {b["entity"] for p in self.profiles.values() if p["enabled"] for b in p["displays"] + p["leds"]}
+        entities = {entity for p in self.profiles.values() if p["enabled"] for b in p["displays"] + p["leds"] + p["labels"] for entity in tracked_entities(b)}
         self.generation += 1
+        self.repeat_at.clear()
+        self.held.clear()
         self.last.clear()
         if entities:
             self.untrack = async_track_state_change_event(self.hass, entities, self.changed)
@@ -140,23 +170,31 @@ class Runtime:
     @callback
     def publish(self, entity):
         state = self.hass.states.get(entity)
-        payload = display_payload(state.state if state else None)
         for profile in self.profiles.values():
             if not profile["enabled"]:
                 continue
             for binding in profile["displays"]:
                 if binding["entity"] != entity:
                     continue
+                payload = formatted_value(state,binding)
                 topic = display_topic(profile["device_id"], binding["id"])
                 if self.last.get(topic) != payload:
                     self.last[topic] = payload
                     self.hass.async_create_task(mqtt.async_publish(self.hass, topic, payload, qos=0, retain=True))
-            for binding in profile["leds"]:
+            for binding in profile["labels"]:
                 if binding["entity"] != entity:
                     continue
+                payload = label_payload(binding,state)
+                topic = label_topic(profile["device_id"],binding)
+                if self.last.get(topic) != payload:
+                    self.last[topic] = payload
+                    self.hass.async_create_task(mqtt.async_publish(self.hass,topic,payload,qos=0,retain=True))
+            for binding in profile["leds"]:
+                if entity not in tracked_entities(binding):
+                    continue
                 topic = led_topic(profile["device_id"], binding["button"], binding["side"])
-                color = led_payload(binding, state.state if state else None)
-                desired = (color, binding["transport"], binding["brightness"])
+                color, brightness = led_appearance(binding,self.hass.states.get(binding["entity"]),self.hass.states.get)
+                desired = (color, binding["transport"], brightness)
                 if self.last.get(topic) != desired:
                     self.last[topic] = desired
                     self.hass.async_create_task(self.sync_led(profile["device_id"], binding, topic, desired, self.generation))
@@ -166,7 +204,7 @@ class Runtime:
             if generation != self.generation or self.last.get(key) != desired:
                 return
             try:
-                for topic, payload in led_messages(identifier, binding, desired[0]):
+                for topic, payload in led_messages(identifier, {**binding,"brightness":desired[2]}, desired[0]):
                     if generation != self.generation or self.last.get(key) != desired:
                         return
                     await mqtt.async_publish(self.hass, topic, payload, qos=0, retain=True)
