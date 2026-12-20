@@ -76,3 +76,6 @@ V1 firmware 3.1.7 manual test confirmed wall LED: buttonplus/<device>/button/<bu
 ## 0.7.0 HA-hosted conditional feedback
 
 Native LED messages are unchanged. Rule evaluation, alternate entity dependencies, presets and brightness selection happen in HA. Dynamic text/icon commands use buttonplus/<device>/button/<button>/{label,toplabel,svg}/set; community evidence for svg/set: https://www.ivoschooneman.nl/posts/2026/jun./18/button-het-perfecte-smarthome-dashboard/index.html . Only a small allowlist of generated SVGs can be sent by runtime. These topics and retained empty-icon behavior still require V1 validation. Native virtual pages are not implemented.
+
+## Media detection (0.9.0)
+HA-only, no new Button+ protocol: `music_assistant.get_queue` receives the primary entity ID with response requested, and Studio reads the active queue's current item only. It caches the reduced provider/quality result keyed by a hashed track signature and discards stale asynchronous responses on track/profile changes. State-based native fallback needs no service. LED output continues through the existing native or custom RGB path. Virtual text attributes use existing label/display paths. Neither full queue data nor media URLs are added to profile storage or websocket results.

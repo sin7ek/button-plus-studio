@@ -1,6 +1,6 @@
 # Button+ Studio
 
-Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.8.0 is a development preview, not a production-ready HACS release.
+Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.9.0 is a development preview, not a production-ready HACS release.
 
 ## What is implemented
 
@@ -92,3 +92,14 @@ Main text / label color edits the firmware-wide core.color value. The preview ap
 - Shuffle can be toggled or set explicitly; repeat can be cycled (off → all → one → off) or set explicitly. Play, pause, stop, media-player power and explicit light/switch on/off are also available. Actual service support depends on the selected HA integration.
 - Music Assistant can be identified using a separate MA media_player's app_id (music_assistant) or source (Music Assistant Queue). A WiiM may instead report DLNA; that indicates the transport, not the underlying provider. An LED condition can use the separate entity as its optional other entity ID. Set paused/off fallback conditions first as appropriate, and check the actual player state; do not assume Library track IDs identify providers.
 - Native source/EQ choices and transport are managed in HA, not stored as custom firmware topics. No extra physical page is required. Test new actions once before enabling a runtime binding. Virtual pages are still pending protocol validation.
+
+### 0.9.0 media source detection (optional)
+
+In **Media source detection**, choose the Music Assistant player as primary (if installed) and the native HA player as fallback, then click **Set media detection**, enable runtime and **Save runtime**. The two entities are configurable per panel; no MA dependency, extra credentials or separate MA API connection is required. With only a native player, use either selector.
+
+- While the primary player reports an MA queue, Studio calls `music_assistant.get_queue` on startup/track changes and uses **current_item.stream_details.provider**, not the next item or the library URI. Provider instance suffixes are discarded. OpenSubsonic is shown as Navidrome / Subsonic (the protocol alone does not identify a particular server). The current stream's codec, sample rate and bit depth are shown when supplied.
+- If the primary is inactive/unavailable, or reports an unidentified source while the native player is playing, use the native player. Direct Spotify, SoundCloud, Plex, radio and other identifiable sources are recognized from attributes. A generic DLNA transport is not evidence of an actual provider. Unknown or missing MA queue details have a state-based fallback; unavailable queue queries are retried on subsequent state updates, at most once per 10 seconds for the same track.
+- In an individual front/wall LED rule, select an HA entity for its normal state rule and enable **Automatic media source color while playing**. The detected provider color takes precedence during playback at the active brightness; regular state/priority rules take over when not playing. Each side is independent. Native rules require no new firmware MQTT topics.
+- For a display field or dynamic label, select either detector player, choose raw format and enter `studio_media_provider`, `studio_media_source` (short stable ID), or `studio_media_quality`. These are Studio-only attributes, not actual HA state attributes. Dynamic icons may also match the provider ID. Display fields still require the regular Apply layout step if a new custom topic is added.
+- Queue details are reduced to bounded provider/quality information in RAM. Full media URLs, queue responses and provider instance IDs are not logged or persisted by this detector. The detector does not change action bindings, volume target, or firmware.
+- Color presets match the existing Studio palette. Unknown sources use grey; the exact origin of MA library tracks is unavailable without current stream details. Physical tests of the new detection path are pending.

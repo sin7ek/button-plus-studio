@@ -5,6 +5,8 @@ import asyncio
 import time
 import aiohttp
 from collections import deque
+from types import SimpleNamespace
+from .media import detect, wants_queue, signature, queue_details
 from datetime import datetime, timezone
 
 import voluptuous as vol
@@ -42,6 +44,9 @@ class Runtime:
         self.repeat_at = {}
         self.held = set()
         self.inflight = set()
+        self.media_status = {}
+        self.media_cache = {}
+        self.media_tasks = {}
 
     async def start(self):
         saved = await self.store.async_load() or {}
@@ -155,6 +160,11 @@ class Runtime:
             self.untrack = None
         entities = {entity for p in self.profiles.values() if p["enabled"] for b in p["displays"] + p["leds"] + p["labels"] for entity in tracked_entities(b)}
         self.generation += 1
+        self.clear_media()
+        for profile in self.profiles.values():
+            if profile["enabled"]:
+                entities.update(self.media_entities(profile))
+                self.update_media(profile)
         self.repeat_at.clear()
         self.held.clear()
         self.last.clear()
@@ -165,35 +175,119 @@ class Runtime:
 
     @callback
     def changed(self, event):
-        self.publish(event.data["entity_id"])
+        entity = event.data["entity_id"]
+        for profile in self.profiles.values():
+            if profile["enabled"] and entity in self.media_entities(profile):
+                self.update_media(profile)
+        self.publish(entity)
+
+    def media_entities(self, profile):
+        return {v for v in profile.get("media_detector", {}).values() if v}
+
+    def clear_media(self):
+        for _, task in self.media_tasks.values():
+            task.cancel()
+        self.media_tasks.clear()
+        self.media_cache.clear()
+        self.media_status.clear()
+
+    def update_media(self, profile):
+        if not self.media_entities(profile):
+            return
+        identifier = profile["device_id"]
+        detector = profile["media_detector"]
+        primary = self.hass.states.get(detector["primary"]) if detector["primary"] else None
+        fallback = self.hass.states.get(detector["fallback"]) if detector["fallback"] else None
+        key = signature(primary)
+        cached = self.media_cache.get(identifier)
+        queue = cached[1] if cached and cached[0] == key else None
+        if not wants_queue(primary):
+            self.media_cache.pop(identifier, None)
+            task = self.media_tasks.pop(identifier, None)
+            if task:
+                task[1].cancel()
+            queue = None
+        elif self.hass.services.has_service("music_assistant", "get_queue"):
+            pending = self.media_tasks.get(identifier)
+            if pending and pending[0] != key:
+                pending[1].cancel()
+                self.media_tasks.pop(identifier, None)
+                pending = None
+            if not pending and (not cached or cached[0] != key or
+                                (queue is None and time.monotonic() - cached[2] >= 10)):
+                task = self.hass.async_create_task(self.query_media(identifier, detector["primary"], key, self.generation))
+                self.media_tasks[identifier] = (key, task)
+        self.media_status[identifier] = detect(primary, fallback, queue)
+
+    async def query_media(self, identifier, entity, key, generation):
+        task = asyncio.current_task()
+        result = None
+        try:
+            await asyncio.sleep(0.25)
+            response = await asyncio.wait_for(self.hass.services.async_call(
+                "music_assistant", "get_queue", {"entity_id":entity},
+                blocking=True, return_response=True), timeout=5)
+            result = queue_details(response, entity, self.hass.states.get(entity))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # URLs in service responses may contain credentials; never log them.
+            _LOGGER.debug("Music Assistant queue lookup unavailable; using state fallback")
+        finally:
+            if self.media_tasks.get(identifier, (None, None))[1] is task:
+                self.media_tasks.pop(identifier, None)
+        if generation != self.generation or signature(self.hass.states.get(entity)) != key:
+            return
+        profile = self.profiles.get(identifier)
+        if not profile or not profile["enabled"] or not wants_queue(self.hass.states.get(entity)):
+            return
+        self.media_cache[identifier] = (key, result, time.monotonic())
+        self.update_media(profile)
+        self.publish(entity)
+
+    def binding_state(self, profile, entity, attribute=""):
+        state = self.hass.states.get(entity)
+        if not attribute.startswith("studio_media_") or entity not in self.media_entities(profile):
+            return state
+        media = self.media_status.get(profile["device_id"], {})
+        if not media:
+            return state
+        return SimpleNamespace(state="detected",
+                               attributes={**(state.attributes if state else {}),
+                                   "studio_media_provider":media["provider"] if media["route"] != "none" else "",
+                                   "studio_media_quality":media["quality"],
+                                   "studio_media_source":media["key"] if media["route"] != "none" else ""})
 
     @callback
     def publish(self, entity):
-        state = self.hass.states.get(entity)
         for profile in self.profiles.values():
             if not profile["enabled"]:
                 continue
+            media_changed = entity in self.media_entities(profile)
             for binding in profile["displays"]:
-                if binding["entity"] != entity:
+                if binding["entity"] != entity and not (media_changed and binding.get("attribute","").startswith("studio_media_") and binding["entity"] in self.media_entities(profile)):
                     continue
-                payload = formatted_value(state,binding)
+                payload = formatted_value(self.binding_state(profile,binding["entity"],binding.get("attribute","")),binding)
                 topic = display_topic(profile["device_id"], binding["id"])
                 if self.last.get(topic) != payload:
                     self.last[topic] = payload
                     self.hass.async_create_task(mqtt.async_publish(self.hass, topic, payload, qos=0, retain=True))
             for binding in profile["labels"]:
-                if binding["entity"] != entity:
+                if binding["entity"] != entity and not (media_changed and binding.get("attribute","").startswith("studio_media_") and binding["entity"] in self.media_entities(profile)):
                     continue
-                payload = label_payload(binding,state)
+                payload = label_payload(binding,self.binding_state(profile,binding["entity"],binding.get("attribute","")))
                 topic = label_topic(profile["device_id"],binding)
                 if self.last.get(topic) != payload:
                     self.last[topic] = payload
                     self.hass.async_create_task(mqtt.async_publish(self.hass,topic,payload,qos=0,retain=True))
             for binding in profile["leds"]:
-                if entity not in tracked_entities(binding):
+                if entity not in tracked_entities(binding) and not (media_changed and binding.get("auto_source")):
                     continue
                 topic = led_topic(profile["device_id"], binding["button"], binding["side"])
                 color, brightness = led_appearance(binding,self.hass.states.get(binding["entity"]),self.hass.states.get)
+                media = self.media_status.get(profile["device_id"], {})
+                if binding.get("auto_source") and media.get("playing"):
+                    color, brightness = media["color"], binding["brightness"]
                 desired = (color, binding["transport"], brightness)
                 if self.last.get(topic) != desired:
                     self.last[topic] = desired
@@ -215,6 +309,7 @@ class Runtime:
 
     def stop(self):
         self.generation += 1
+        self.clear_media()
         for unsub in self.unsub:
             unsub()
         self.unsub.clear()
@@ -255,7 +350,7 @@ def get_state(hass, connection, msg):
     if not runtime:
         connection.send_error(msg["id"], "not_loaded", "Integration is not loaded")
         return
-    connection.send_result(msg["id"], {"profiles":list(runtime.profiles.values()), "events":list(runtime.events), "display_values":runtime.display_values, "observed_ids":sorted(set(runtime.display_values)|{e["device"] for e in runtime.events}|set(runtime.profiles))})
+    connection.send_result(msg["id"], {"profiles":list(runtime.profiles.values()), "events":list(runtime.events), "display_values":runtime.display_values, "media_status":runtime.media_status, "observed_ids":sorted(set(runtime.display_values)|{e["device"] for e in runtime.events}|set(runtime.profiles))})
 
 @ws.websocket_command({vol.Required("type"): DOMAIN + "/save", vol.Required("profile"): dict})
 @ws.require_admin

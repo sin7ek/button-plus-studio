@@ -258,7 +258,7 @@ def validate_profile(raw):
             if not isinstance(rule_entity,str) or rule_entity and not _ENTITY.fullmatch(rule_entity):
                 raise ValueError("Invalid condition entity")
             checked.append(dict(entity=rule_entity,attribute=attr,value=value,operator=operator,color=color.upper(),brightness=bounded_int(rule.get("brightness",brightness),0,100,"brightness")))
-        leds.append(dict(button=button, side=side, entity=entity, active=active, on=on.upper(), off=off.upper(), transport=transport, brightness=brightness, other_brightness=bounded_int(item.get("other_brightness",brightness),0,100,"other brightness"), attribute=attribute_name(item.get("attribute","")), conditions=checked))
+        leds.append(dict(button=button, side=side, entity=entity, active=active, on=on.upper(), off=off.upper(), transport=transport, brightness=brightness, other_brightness=bounded_int(item.get("other_brightness",brightness),0,100,"other brightness"), attribute=attribute_name(item.get("attribute","")), conditions=checked, auto_source=item.get("auto_source") is True))
     labels = []
     seen = set()
     for item in raw.get("labels", []):
@@ -282,7 +282,15 @@ def validate_profile(raw):
     memory = raw.get("memory_entity","")
     if not isinstance(memory,str) or memory and (not _ENTITY.fullmatch(memory) or not memory.startswith("sensor.")):
         raise ValueError("Invalid memory sensor entity")
-    return {"device_id":d, "enabled":raw.get("enabled") is True, "bindings":bindings, "displays":displays, "leds":leds, "labels":labels, "memory_entity":memory}
+    detector = raw.get("media_detector", {})
+    if not isinstance(detector, dict):
+        raise ValueError("Invalid media detector")
+    detector = {k: detector.get(k, "") for k in ("primary", "fallback")}
+    if any(not isinstance(v,str) or v and (not _ENTITY.fullmatch(v) or not v.startswith("media_player.")) for v in detector.values()):
+        raise ValueError("Media detector requires media player entities")
+    if detector["primary"] and detector["primary"] == detector["fallback"]:
+        raise ValueError("Choose different primary and fallback players")
+    return {"media_detector":detector, "device_id":d, "enabled":raw.get("enabled") is True, "bindings":bindings, "displays":displays, "leds":leds, "labels":labels, "memory_entity":memory}
 
 def display_topic(device, item):
     # Explicit custom topic added by the generated firmware configuration.

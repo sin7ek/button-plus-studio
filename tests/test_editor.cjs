@@ -86,3 +86,10 @@ assert.deepEqual(normalize(ctx.choicesForTest("media_player.repeat_set","",{})),
 studio.bindButton(studio.button(4),"media_player.wiim","media_player.select_source","shortpress",{choice:"Spotify"});
 assert.ok(studio.renderButtonBindings(studio.button(4)).includes("Select input source"));
 console.log("Live media choice UI, grouped actions and binding overview tests passed");
+studio.profile.media_detector={primary:"media_player.ma",fallback:"media_player.native"};
+studio.mediaStatus={btn_demo:{provider:"Spotify",key:"spotify",route:"fallback",state:"playing",color:"#1ED760",playing:true,quality:""}};
+studio.setLedRule(studio.button(3),"front","media_player.native","playing","#ffffff","#000000",10,0,"",[],true);
+assert.equal(studio.ledColor(studio.button(3),"front"),"#1ED760");
+assert.ok(studio.mediaPanel().includes("Fallback player"));
+assert.ok(studio.attributeNames("media_player.ma","labelEntity").includes("studio_media_provider"));
+assert.equal(studio.mediaBindingState({entity:"media_player.native",attribute:"studio_media_provider"}).attributes.studio_media_provider,"Spotify");

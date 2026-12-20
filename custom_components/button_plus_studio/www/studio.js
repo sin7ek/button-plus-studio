@@ -88,7 +88,7 @@ const TEMPLATES={
 class Studio extends HTMLElement {
   constructor() {
     super(); this.attachShadow({mode:"open"}); this.page=1; this.selected=null; this.config=null;
-    this.profile=null; this.profiles=[]; this.events=[]; this.displayValues={}; this.address=""; this.original=null; this.reading=false; this.writing=false; this.readAddress=""; this.paused=false; this.notice=""; this._busy=false;this.devices=[];
+    this.profile=null; this.profiles=[]; this.events=[]; this.displayValues={}; this.mediaStatus={}; this.address=""; this.original=null; this.reading=false; this.writing=false; this.readAddress=""; this.paused=false; this.notice=""; this._busy=false;this.devices=[];
   }
   set hass(v) { this._hass=v; if(!this._started && v){this._started=true;this.render();this.refresh(true);this.discover();} else if(v){this.updatePreview();this.updateChoiceOptions(this.shadowRoot?.getElementById("entity")?.value||"");} }
   connectedCallback(){this.render();this.timer=setInterval(()=>{if(!this.paused && this._hass && this.isConnected)this.refresh(false)},2000)}
@@ -97,7 +97,7 @@ class Studio extends HTMLElement {
     if(this._busy)return; this._busy=true;
     try {
       const result=await this._hass.callWS({type:DOMAIN+"/state"});
-      this.profiles=result.profiles; this.events=result.events; this.displayValues=result.display_values||{};
+      this.profiles=result.profiles; this.events=result.events; this.displayValues=result.display_values||{}; this.mediaStatus=result.media_status||{};
       this.mergeObserved(result.observed_ids||[]);
       const latest=this.events.find(e=>e.device===this.id&&(e.event==="click"||e.event==="shortpress"));
       if(latest&&latest.time!==this.lastPhysical){this.lastPhysical=latest.time;this.physicalButton=latest.button;if(this.learn&&this.config){const b=this.config.buttons.find(x=>x.buttonid===latest.button);if(b){if(b.page>0)this.page=b.page;this.selected={kind:"button",pos:b.position};this.editEvent="shortpress";this.editService=null;this.ledSide="front";this.learn=false;this.notice="Learned physical button "+b.buttonid;this.render()}}}
@@ -164,11 +164,21 @@ class Studio extends HTMLElement {
   }
   displayValue(item){
     const binding=this.profile?.displays.find(x=>x.id===String(item.displayitemid));
-    const raw=binding?formatValue(this._hass?.states?.[binding.entity],binding):this.displayValues[this.id]?.[String(item.displayitemid)];
+    const raw=binding?formatValue(this.mediaBindingState(binding),binding):this.displayValues[this.id]?.[String(item.displayitemid)];
     if(raw===undefined||raw===null)return "—";
     const n=Number(raw);return raw!==""&&Number.isFinite(n)&&Number.isInteger(item.round)&&item.round>=0&&item.round<=6?n.toFixed(item.round):String(raw);
   }
+  mediaBindingState(binding){
+    const state=this._hass?.states?.[binding.entity],m=this.mediaStatus?.[this.id],d=this.profile?.media_detector;
+    if(!binding.attribute?.startsWith("studio_media_")||!m||![d?.primary,d?.fallback].includes(binding.entity))return state;
+    return {state:"detected",attributes:{...state?.attributes,studio_media_provider:m.route==="none"?"":m.provider,studio_media_quality:m.quality,studio_media_source:m.route==="none"?"":m.key}};
+  }
+  mediaStatusText(){
+    const m=this.mediaStatus?.[this.id];
+    return m?m.provider+" · "+m.state+" · "+({ma_queue:"MA queue",primary:"Primary player",fallback:"Fallback player",none:"No active player"}[m.route]||m.route)+(m.quality?" · "+m.quality:""):"Save and enable runtime to detect the current source.";
+  }
   updatePreview(){
+    const status=this.shadowRoot?.getElementById("mediaStatus");if(status){status.textContent=this.mediaStatusText();status.style.color=this.mediaStatus?.[this.id]?.color||""}
     if(!this.config)return;
     this.shadowRoot.querySelectorAll("[data-field]").forEach(el=>{
       const item=this.config.displayitems.find(x=>String(x.displayitemid)===el.dataset.field);
@@ -265,7 +275,7 @@ class Studio extends HTMLElement {
     })
   }
   get nativeLed(){return !!this.broker && String(this.config?.info?.firmware||"").startsWith("3.")}
-  setLedRule(b,side,entity,active,on,off,brightness=20,other_brightness=brightness,attribute="",conditions=[]){
+  setLedRule(b,side,entity,active,on,off,brightness=20,other_brightness=brightness,attribute="",conditions=[],auto_source=false){
     if(!["front","wall"].includes(side))return;
     const eventtype=side==="front"?28:29;
     const topic="buttonplus/studio/"+this.id+"/led/"+b.buttonid+"/"+side;
@@ -279,13 +289,14 @@ class Studio extends HTMLElement {
     b.topics=(b.topics||[]).filter(t=>!(t.eventtype===eventtype&&(t.topic===topic||(!native&&entity))));
     if(entity){
       if(!native)b.topics.push({brokerid:this.broker,eventtype,topic,payload:""});
-      this.profile.leds.push({button:b.buttonid,side,entity,active,on,off,transport:native?"native":"custom",brightness,other_brightness,attribute,conditions})
+      this.profile.leds.push({button:b.buttonid,side,entity,active,on,off,transport:native?"native":"custom",brightness,other_brightness,attribute,conditions,auto_source})
     }
     this.notice=native?(this.layoutChanged?"LED rule updated. Apply layout to remove any old Studio topic, then Save runtime.":"LED rule updated. Enable and Save runtime; no layout write required."):"LED rule updated. Apply layout, then enable and Save runtime.";
     this.render()
   }
   ledColor(b,side){
     const l=this.profile?.leds?.find(x=>x.button===b?.buttonid&&x.side===side);if(!l)return "#000000";
+    const m=this.mediaStatus?.[this.id];if(l.auto_source&&m?.playing)return m.color;
     return ledAppearance(l,this._hass?.states?.[l.entity],this._hass?.states)[0];
   }
   addItem(){
@@ -351,12 +362,18 @@ class Studio extends HTMLElement {
     const key=iconKey(b.svg),existing=!!b.svg&&!key;
     return '<div class="icon-editor"><h3>Button icon</h3><div class="toolbar"><select id="iconChoice">'+(existing?'<option value="existing" selected>Existing custom SVG</option>':'')+opt("None",!existing&&!key?"None":"")+Object.keys(ICONS).map(v=>opt(v,key)).join("")+'</select><button id="iconSave">Set icon</button></div><p class="muted">Simple SVG. On V1, use sparingly; icons may replace the main label.</p></div>'
   }
+  attributeNames(entity,picker){
+    const attrs=Object.keys(this._hass?.states?.[entity]?.attributes||{}).filter(x=>/^[a-zA-Z0-9_]+$/.test(x));
+    const d=this.profile?.media_detector;
+    if(["entity","labelEntity"].includes(picker)&&entity&&[d?.primary,d?.fallback].includes(entity))attrs.push("studio_media_provider","studio_media_source","studio_media_quality");
+    return [...new Set(attrs)].sort();
+  }
   attributeInput(id,entityPicker,entity,current){
-    const attrs=Object.keys(this._hass?.states?.[entity]?.attributes||{}).filter(x=>/^[a-zA-Z0-9_]+$/.test(x)).sort();
+    const attrs=this.attributeNames(entity,entityPicker);
     return '<label>Attribute (blank = entity state)<input id="'+id+'" list="'+id+'List" maxlength="80" value="'+E(current||"")+'"></label><datalist id="'+id+'List" data-attrs-for="'+entityPicker+'">'+attrs.map(a=>'<option value="'+E(a)+'"></option>').join("")+'</datalist>'
   }
   updateAttributeLists(picker,entity){
-    const attrs=Object.keys(this._hass?.states?.[entity]?.attributes||{}).filter(x=>/^[a-zA-Z0-9_]+$/.test(x)).sort();
+    const attrs=this.attributeNames(entity,picker);
     this.shadowRoot?.querySelectorAll('[data-attrs-for="'+picker+'"]').forEach(el=>el.innerHTML=attrs.map(a=>'<option value="'+E(a)+'"></option>').join(""))
   }
   formatInput(id,format){return '<label>Format<select id="'+id+'">'+["raw","percent"].map(v=>opt(v,format||"raw")).join("")+'</select></label>'}
@@ -410,12 +427,17 @@ class Studio extends HTMLElement {
   }
   dynamicText(b,field){
     const l=(this.profile?.labels||[]).find(x=>x.button===b?.buttonid&&x.field===field);
-    return l?formatValue(this._hass?.states?.[l.entity],l):b?.[field]||""
+    return l?formatValue(this.mediaBindingState(l),l):b?.[field]||""
   }
   dynamicIcon(b){
     const l=(this.profile?.labels||[]).find(x=>x.button===b?.buttonid&&x.field==="svg");
-    if(l){const key=matches(scalar(this._hass?.states?.[l.entity],l.attribute),l.value,l.operator)?l.active_icon:l.other_icon;return iconSvg(key)}
+    if(l){const key=matches(scalar(this.mediaBindingState(l),l.attribute),l.value,l.operator)?l.active_icon:l.other_icon;return iconSvg(key)}
     return iconKey(b?.svg)?iconSvg(iconKey(b.svg)):b?.svg?"[SVG]":""
+  }
+  mediaPanel(){
+    if(!this.profile)return "";
+    const d=this.profile.media_detector||{};
+    return '<details class="memory" '+(d.primary||d.fallback?"open":"")+'><summary>Media source detection</summary><p id="mediaStatus">'+E(this.mediaStatusText())+'</p>'+this.renderEntityPicker("mediaPrimary","media_player",d.primary,"Primary player (optional Music Assistant entity)")+this.renderEntityPicker("mediaFallback","media_player",d.fallback,"Fallback player (native WiiM or other HA player)")+'<button id="mediaSave" class="secondary">Set media detection</button><p class="muted">Uses the current MA stream provider when available, otherwise player attributes. Save runtime to activate. No additional device topics or credentials.</p></details>'
   }
   memoryPanel(){
     const cfg=this.config;if(!cfg)return "";
@@ -427,7 +449,7 @@ class Studio extends HTMLElement {
     if(b.position<=2)return "";
     const side=this.ledSide||"front",l=this.profile.leds.find(x=>x.button===b.buttonid&&x.side===side);
     const brightness=l?.brightness??20,native=this.nativeLed;
-    return '<div class="led-editor"><h3>RGB status feedback</h3><div class="toolbar"><span>Front: '+E(this.ledColor(b,"front"))+'</span><span>Wall: '+E(this.ledColor(b,"wall"))+'</span></div><label>LED<select id="ledSide">'+["front","wall"].map(v=>opt(v,side)).join("")+'</select></label>'+this.renderEntityPicker("ledEntity","",l?.entity,"HA state entity")+this.attributeInput("ledAttribute","ledEntity",l?.entity,l?.attribute)+'<label>Active state<input id="ledActive" value="'+E(l?.active||"on")+'" maxlength="120"></label><div class="color-pair"><label>Active<input id="ledOn" type="color" value="'+E(l?.on||"#00ff00")+'"></label><label>Other state<input id="ledOff" type="color" value="'+E(l?.off||"#000000")+'"></label></div><label>Active brightness (0–100)<input id="ledBrightness" type="number" min="0" max="100" step="1" value="'+E(brightness)+'" '+(!native?"disabled":"")+'></label>'+numberField("ledOtherBrightness","Other brightness (0–100)",l?.other_brightness??brightness,0,100)+'<h3>Priority conditions</h3><p class="muted">First match wins; blank attribute matches state. Optional entity ID overrides the selected entity for a condition.</p><div id="conditions">'+(l?.conditions||[]).map(r=>this.conditionRow(r)).join("")+'</div><button id="addCondition" class="secondary">+ Condition</button><p class="muted">'+(native?"Native MQTT · "+(l?.transport==="custom"||l&&!l.transport?"Set LED rule to migrate the old custom binding.":"No layout write needed for new rules."):"Legacy custom topic · brightness is controlled by firmware.")+'</p><div class="toolbar"><button id="ledSave">Set LED rule</button><button id="testLed" class="secondary">Test active color</button><button id="testLedOff" class="secondary">Test other color</button></div><p class="muted">Test colors send non-retained MQTT commands, independent of runtime. Save runtime to restore the state-driven color.</p></div>'
+    return '<div class="led-editor"><h3>RGB status feedback</h3><div class="toolbar"><span>Front: '+E(this.ledColor(b,"front"))+'</span><span>Wall: '+E(this.ledColor(b,"wall"))+'</span></div><label>LED<select id="ledSide">'+["front","wall"].map(v=>opt(v,side)).join("")+'</select></label>'+this.renderEntityPicker("ledEntity","",l?.entity,"HA state entity")+this.attributeInput("ledAttribute","ledEntity",l?.entity,l?.attribute)+'<label>Active state<input id="ledActive" value="'+E(l?.active||"on")+'" maxlength="120"></label><div class="color-pair"><label>Active<input id="ledOn" type="color" value="'+E(l?.on||"#00ff00")+'"></label><label>Other state<input id="ledOff" type="color" value="'+E(l?.off||"#000000")+'"></label></div><label>Active brightness (0–100)<input id="ledBrightness" type="number" min="0" max="100" step="1" value="'+E(brightness)+'" '+(!native?"disabled":"")+'></label>'+numberField("ledOtherBrightness","Other brightness (0–100)",l?.other_brightness??brightness,0,100)+'<label class="toggle"><input id="ledAutoSource" type="checkbox" '+(l?.auto_source?"checked":"")+'> Automatic media source color while playing</label><p class="muted">Uses the profile media detector; otherwise the regular LED rule applies.</p><h3>Priority conditions</h3><p class="muted">First match wins; blank attribute matches state. Optional entity ID overrides the selected entity for a condition.</p><div id="conditions">'+(l?.conditions||[]).map(r=>this.conditionRow(r)).join("")+'</div><button id="addCondition" class="secondary">+ Condition</button><p class="muted">'+(native?"Native MQTT · "+(l?.transport==="custom"||l&&!l.transport?"Set LED rule to migrate the old custom binding.":"No layout write needed for new rules."):"Legacy custom topic · brightness is controlled by firmware.")+'</p><div class="toolbar"><button id="ledSave">Set LED rule</button><button id="testLed" class="secondary">Test active color</button><button id="testLedOff" class="secondary">Test other color</button></div><p class="muted">Test colors send non-retained MQTT commands, independent of runtime. Save runtime to restore the state-driven color.</p></div>'
   }
   renderButtonBindings(b){
     const rules=this.profile.bindings.filter(x=>x.button===b.buttonid);
@@ -452,11 +474,12 @@ class Studio extends HTMLElement {
       const v=this.displayValue(i);
       return '<button class="field '+(this.selected?.id===String(i.displayitemid)?"selected-field":"")+'" data-field="'+E(i.displayitemid)+'" style="left:'+Math.max(0,Math.min(100,Number(i.x)||0))+'%;top:'+Math.max(0,Math.min(100,Number(i.y)||0))+'%;width:'+Math.max(5,Math.min(100,Number(i.width)||47))+'%"><small>'+E(i.label)+'</small><strong style="font-size:'+(10+clamp(Number(i.fontsize)||2,1,5)*4)+'px"><span class="live-value">'+E(v??"—")+'</span> <small>'+E(i.unit)+'</small></strong><span class="resize-handle" aria-hidden="true"></span></button>'
     }).join("")+'</div><div class="nav"><button data-pos="1">‹</button><span>PAGE '+this.page+'</span><button data-pos="2">›</button></div>'+[3,5,7].map(n=>'<div class="bar">'+[n,n+1].map(pos=>{const b=this.button(pos);return '<button data-pos="'+pos+'" style="--led-color:'+E(this.ledColor(b,"front"))+';--wall-color:'+E(this.ledColor(b,"wall"))+'"><small>'+E(this.dynamicText(b,"toplabel")||"Unassigned")+'</small><strong>'+(this.dynamicIcon(b)||E(this.dynamicText(b,"label")))+'</strong></button>'}).join("")+'</div>').join("")+'</div>':'<div class="empty">Import an existing Button+ JSON configuration to open the layout editor.</div>';
-    this.shadowRoot.innerHTML='<style>'+CSS+'</style><header><button id="menu" class="secondary" aria-label="Open sidebar">☰</button><div><h1>Button+ Studio</h1><p>Home Assistant · Local MQTT</p></div><span class="version">0.8.0</span></header><main><div class="toolbar discovery"><select id="discovered">'+this.deviceOptions()+'</select><button id="discover" class="secondary">Discover</button><span id="discovery-status" class="muted">Passive MQTT discovery</span></div><div class="toolbar connection"><label for="address">Button+ IP</label><input id="address" placeholder="192.168.x.x" value="'+E(this.address)+'" autocomplete="off"><button id="read" '+(this.reading?"disabled":"")+'>'+(this.reading?"Reading…":"Read device")+'</button><span class="muted">Local device</span></div><div class="toolbar"><label class="file">Import JSON<input id="import" type="file" accept=".json,application/json"></label><button id="export" '+(!cfg?"disabled":"")+'>Export draft</button><button id="apply" '+(!this.canWrite?"disabled":"")+'>'+(this.writing?"Applying…":"Apply layout")+'</button><button id="backup" class="secondary" '+(!this.original?"disabled":"")+'>Original backup</button><button id="reset" class="secondary" '+(!this.original||!this.hasChanges?"disabled":"")+'>Reset layout</button><button id="save" '+(!p?"disabled":"")+'>Save runtime</button><select id="profiles"><option value="">Saved profiles</option>'+this.profiles.map(x=>opt(x.device_id,p?.device_id)).join("")+'</select></div><p class="notice" role="status">'+E(this.notice)+'</p>'+(cfg?'<div class="device-info"><b>'+E(this.id)+'</b> · Firmware '+E(cfg.info?.firmware||'unknown')+' · PSRAM '+E(cfg.info?.psram===false?'no':cfg.info?.psram===true?'yes':'unknown')+' · Changed sections: '+E(this.changeSummary)+'</div>':'')+(cfg&&validColor(cfg.core.color)?'<div class="toolbar main-color"><label for="mainColor">Main text / label color</label><input id="mainColor" type="color" value="'+E(hexColor(cfg.core.color))+'"><span class="muted">Global firmware color · Apply layout to save</span></div>':'')+(p?'<label class="toggle"><input id="enabled" type="checkbox" '+(p.enabled?"checked":"")+'> Enable runtime actions and display publishing after Save runtime</label>':'')+'<section class="layout"><div><div class="pages">'+(cfg?this.pages.map(n=>'<button data-page="'+n+'" class="'+(n===this.page?"active":"secondary")+'">'+n+'</button>').join("")+'<button id="addPage" class="secondary">+ Page</button><button id="duplicatePage" class="secondary">Duplicate</button><button id="removePage" class="secondary" '+(this.pages.length<=1?"disabled":"")+'>Delete page</button><button id="global" class="secondary">Global → page 1</button>':'')+'</div>'+device+(cfg?'<div class="toolbar"><button id="addItem">+ Field</button><select id="template"><option value="">Page templates</option>'+Object.entries(TEMPLATES).map(([k,t])=>'<option value="'+k+'">'+E(t.name)+'</option>').join("")+'</select><button id="addTemplate" class="secondary">Add template</button><button id="nav" class="secondary">Set navigation</button></div>':'')+'</div><aside>'+this.renderInspector()+'</aside></section>'+this.memoryPanel()+(p?'<details><summary>Runtime bindings ('+(p.bindings.length+p.displays.length+(p.leds?.length||0)+(p.labels?.length||0))+')</summary><pre>'+E(JSON.stringify(p,null,2))+'</pre></details>':'')+'<section class="monitor"><div class="toolbar"><h2>MQTT event monitor</h2><button id="learn" class="secondary">'+(this.learn?"Learning…":"Learn button")+'</button><button id="pause" class="secondary">'+(this.paused?"Resume":"Pause")+'</button><button id="filter" class="secondary">'+(this.onlyCurrent?"All devices":"Current device only")+'</button></div><div id="monitor"></div></section></main>';
+    this.shadowRoot.innerHTML='<style>'+CSS+'</style><header><button id="menu" class="secondary" aria-label="Open sidebar">☰</button><div><h1>Button+ Studio</h1><p>Home Assistant · Local MQTT</p></div><span class="version">0.9.0</span></header><main><div class="toolbar discovery"><select id="discovered">'+this.deviceOptions()+'</select><button id="discover" class="secondary">Discover</button><span id="discovery-status" class="muted">Passive MQTT discovery</span></div><div class="toolbar connection"><label for="address">Button+ IP</label><input id="address" placeholder="192.168.x.x" value="'+E(this.address)+'" autocomplete="off"><button id="read" '+(this.reading?"disabled":"")+'>'+(this.reading?"Reading…":"Read device")+'</button><span class="muted">Local device</span></div><div class="toolbar"><label class="file">Import JSON<input id="import" type="file" accept=".json,application/json"></label><button id="export" '+(!cfg?"disabled":"")+'>Export draft</button><button id="apply" '+(!this.canWrite?"disabled":"")+'>'+(this.writing?"Applying…":"Apply layout")+'</button><button id="backup" class="secondary" '+(!this.original?"disabled":"")+'>Original backup</button><button id="reset" class="secondary" '+(!this.original||!this.hasChanges?"disabled":"")+'>Reset layout</button><button id="save" '+(!p?"disabled":"")+'>Save runtime</button><select id="profiles"><option value="">Saved profiles</option>'+this.profiles.map(x=>opt(x.device_id,p?.device_id)).join("")+'</select></div><p class="notice" role="status">'+E(this.notice)+'</p>'+(cfg?'<div class="device-info"><b>'+E(this.id)+'</b> · Firmware '+E(cfg.info?.firmware||'unknown')+' · PSRAM '+E(cfg.info?.psram===false?'no':cfg.info?.psram===true?'yes':'unknown')+' · Changed sections: '+E(this.changeSummary)+'</div>':'')+(cfg&&validColor(cfg.core.color)?'<div class="toolbar main-color"><label for="mainColor">Main text / label color</label><input id="mainColor" type="color" value="'+E(hexColor(cfg.core.color))+'"><span class="muted">Global firmware color · Apply layout to save</span></div>':'')+(p?'<label class="toggle"><input id="enabled" type="checkbox" '+(p.enabled?"checked":"")+'> Enable runtime actions and display publishing after Save runtime</label>':'')+'<section class="layout"><div><div class="pages">'+(cfg?this.pages.map(n=>'<button data-page="'+n+'" class="'+(n===this.page?"active":"secondary")+'">'+n+'</button>').join("")+'<button id="addPage" class="secondary">+ Page</button><button id="duplicatePage" class="secondary">Duplicate</button><button id="removePage" class="secondary" '+(this.pages.length<=1?"disabled":"")+'>Delete page</button><button id="global" class="secondary">Global → page 1</button>':'')+'</div>'+device+(cfg?'<div class="toolbar"><button id="addItem">+ Field</button><select id="template"><option value="">Page templates</option>'+Object.entries(TEMPLATES).map(([k,t])=>'<option value="'+k+'">'+E(t.name)+'</option>').join("")+'</select><button id="addTemplate" class="secondary">Add template</button><button id="nav" class="secondary">Set navigation</button></div>':'')+'</div><aside>'+this.renderInspector()+'</aside></section>'+this.mediaPanel()+this.memoryPanel()+(p?'<details><summary>Runtime bindings ('+(p.bindings.length+p.displays.length+(p.leds?.length||0)+(p.labels?.length||0))+')</summary><pre>'+E(JSON.stringify(p,null,2))+'</pre></details>':'')+'<section class="monitor"><div class="toolbar"><h2>MQTT event monitor</h2><button id="learn" class="secondary">'+(this.learn?"Learning…":"Learn button")+'</button><button id="pause" class="secondary">'+(this.paused?"Resume":"Pause")+'</button><button id="filter" class="secondary">'+(this.onlyCurrent?"All devices":"Current device only")+'</button></div><div id="monitor"></div></section></main>';
     const $=id=>this.shadowRoot.getElementById(id); const on=(id,fn)=>{if($(id))$(id).onclick=fn};
     on("menu",()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true})));
-    this.attachPicker("entity");this.attachPicker("ledEntity");this.attachPicker("labelEntity");this.attachPicker("memoryEntity");
+    this.attachPicker("entity");this.attachPicker("ledEntity");this.attachPicker("labelEntity");this.attachPicker("memoryEntity");this.attachPicker("mediaPrimary");this.attachPicker("mediaFallback");
     on("discover",()=>this.discover());
+    on("mediaSave",()=>{const primary=$("mediaPrimary").value,fallback=$("mediaFallback").value;if(primary&&primary===fallback){this.notice="Select different players.";}else{this.profile.media_detector={primary,fallback};this.notice="Media detection configured; enable and Save runtime.";}this.render()});
     on("memorySave",()=>{this.profile.memory_entity=$("memoryEntity").value;this.notice="Memory sensor selected; Save runtime to remember it.";this.render()});
     if($("mainColor"))$("mainColor").oninput=e=>{cfg.core.color=parseInt(e.target.value.slice(1),16);this.shadowRoot.querySelector(".device")?.style.setProperty("--label-color",e.target.value);$("apply").disabled=!this.canWrite;$("reset").disabled=!this.hasChanges;const info=this.shadowRoot.querySelector(".device-info");if(info)info.textContent=this.id+" · Firmware "+(cfg.info?.firmware||"unknown")+" · PSRAM "+(cfg.info?.psram===false?"no":cfg.info?.psram===true?"yes":"unknown")+" · Changed sections: "+this.changeSummary};
     $("discovered").onchange=e=>{const d=this.devices.find(x=>x.id===e.target.value);if(!d)return;if(d.address){this.address=d.address;$("address").value=d.address;$("apply").disabled=!this.canWrite}else{this.address="";$("address").value="";$("apply").disabled=true;this.notice="Device detected, but its local IP is unknown. Enter the IP manually.";$("address").focus();this.shadowRoot.querySelector(".notice").textContent=this.notice}};
@@ -480,7 +503,7 @@ class Studio extends HTMLElement {
     on("testAction",()=>{try{const entity=$("entity").value,service=$("service").value,button=this.button(this.selected.pos,true).buttonid;if(!entity){this.notice="Select an HA entity first.";this.render();return}if(!confirm("Execute "+(ACTION_LABELS[service]||service)+" on "+entity+" now?"))return;this.runTest("test_action",{device_id:this.id,binding:{button,event:$("event").value,service,entity,...this.readActionParams()}})}catch(e){this.notice=e.message;this.render()}});
     const testLed=(color,brightness)=>{const b=this.button(this.selected.pos,true);this.runTest("test_led",{device_id:this.id,button:b.buttonid,side:$("ledSide").value,color,transport:this.nativeLed?"native":"custom",brightness:Number(brightness)})};
     on("testLed",()=>testLed($("ledOn").value,$("ledBrightness").value));on("testLedOff",()=>testLed($("ledOff").value,$("ledOtherBrightness").value));
-    on("ledSave",()=>{try{this.setLedRule(this.button(this.selected.pos,true),$("ledSide").value,$("ledEntity").value,$("ledActive").value,$("ledOn").value,$("ledOff").value,Number($("ledBrightness").value),Number($("ledOtherBrightness").value),$("ledAttribute").value,this.readConditions())}catch(e){this.notice=e.message;this.render()}});
+    on("ledSave",()=>{try{this.setLedRule(this.button(this.selected.pos,true),$("ledSide").value,$("ledEntity").value,$("ledActive").value,$("ledOn").value,$("ledOff").value,Number($("ledBrightness").value),Number($("ledOtherBrightness").value),$("ledAttribute").value,this.readConditions(),$("ledAutoSource").checked)}catch(e){this.notice=e.message;this.render()}});
     on("addCondition",()=>{const el=$("conditions");if(el.children.length<24)el.insertAdjacentHTML("beforeend",this.conditionRow())});
     if($("conditions")){$("conditions").onclick=e=>{if(e.target.matches("[data-remove-rule]"))e.target.closest(".condition").remove()};$("conditions").onchange=e=>{if(e.target.matches("[data-preset]")&&e.target.value)e.target.closest(".condition").querySelector('[data-rule="color"]').value=e.target.value}}
     if($("dynamicField"))$("dynamicField").onchange=e=>{this.dynamicField=e.target.value;this.render()};

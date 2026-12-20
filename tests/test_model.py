@@ -152,3 +152,17 @@ class MediaChoiceTests(unittest.TestCase):
         action=self.binding("media_player.repeat_cycle")
         self.assertEqual(model.resolve_action(action,self.state(repeat="one"))[2]["repeat"],"off")
         with self.assertRaises(ValueError):self.binding("media_player.repeat_set",choice="invalid")
+
+class MediaProfileTests(unittest.TestCase):
+    def test_detector_defaults_and_validation(self):
+        self.assertEqual(model.validate_profile({"device_id":"test"})["media_detector"],{"primary":"","fallback":""})
+        values={"primary":"media_player.ma","fallback":"media_player.native"}
+        self.assertEqual(model.validate_profile({"device_id":"test","media_detector":values})["media_detector"],values)
+        for invalid in ({"primary":"light.test"},{"primary":"media_player.same","fallback":"media_player.same"}):
+            with self.assertRaises(ValueError):
+                model.validate_profile({"device_id":"test","media_detector":invalid})
+    def test_auto_source_opt_in(self):
+        led={"button":"3-1","side":"front","entity":"media_player.native","active":"playing","on":"#FFFFFF","off":"#000000"}
+        self.assertFalse(model.validate_profile({"device_id":"test","leds":[led]})["leds"][0]["auto_source"])
+        led["auto_source"]=True
+        self.assertTrue(model.validate_profile({"device_id":"test","leds":[led]})["leds"][0]["auto_source"])

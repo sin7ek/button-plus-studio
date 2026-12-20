@@ -1,6 +1,6 @@
 # Button+ Studio — development handover
 
-Version: 0.8.0 development preview. Repository: sin7ek/button-plus-studio.
+Version: 0.9.0 development preview. Repository: sin7ek/button-plus-studio.
 
 ## Design decisions
 Keep original firmware and HA MQTT discovery. Studio is a configuration/editor/runtime layer, not a separate broker. Native page navigation; HA performs explicit entity actions. Preserve existing config through import/export. Default runtime disabled. No automatic changes upon install/import.
@@ -30,3 +30,5 @@ Tester confirmed v0.5.1 physical shortpress action after enabling runtime; nativ
 Tester reported 0.6.0 works. 0.7.0 adds conditional front/wall appearance rules with presets and independent brightness, optional other entities, scalar attributes/percent formatting, dynamic labels and allowlisted icons, bounded volume/dim actions, repeat throttling, Learn mode, and resource counts/optional HA heap sensor. Actual front LED automatic behavior, dynamic topic rendering, HA service execution and memory sensor availability need hardware validation. Virtual pages and measured memory delta remain deferred.
 
 0.8.0 adds live source/EQ selectors and optional restricted next/previous cycling, repeat/shuffle, explicit playback/power, grouped action names and configured-event overview. Tester confirmed WiiM native source Spotify and DLNA during Music Assistant playback; separate MA entity exposes app_id music_assistant and Music Assistant Queue. Provider-specific detection from library:// IDs remains unresolved. New actions are unit-tested, hardware testing pending.
+
+0.9.0 adds configurable optional MA primary/native fallback entities, current queue provider detection using the HA service response, provider colors per LED, virtual source/quality fields, and live status. Tester supplied real service responses showing OpenSubsonic and Spotify instance IDs, including a different next-track provider. The detector uses current track only, strips provider instances and avoids storing URLs. Unit tests use synthetic examples. Physical validation, restart/reconnect and service timing tests in HA remain pending.
