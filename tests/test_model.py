@@ -120,3 +120,35 @@ class ConditionalTests(unittest.TestCase):
         self.assertEqual(model.resolve_action(b,self.state("on",brightness=10))[1],"turn_off")
         b={"service":"media_player.volume_mute","entity":"media_player.wiim"}
         self.assertEqual(model.resolve_action(b,self.state("playing",is_volume_muted=False))[2]["is_volume_muted"],True)
+
+class MediaChoiceTests(unittest.TestCase):
+    def state(self,**attrs):
+        from types import SimpleNamespace
+        return SimpleNamespace(state="playing",attributes=attrs)
+    def binding(self,service,**kw):
+        raw={"device_id":"test","bindings":[{"button":"3-1","event":"shortpress","entity":"media_player.wiim","service":service,**kw}]}
+        return model.validate_profile(raw)["bindings"][0]
+    def test_select_source_and_live_validation(self):
+        action=self.binding("media_player.select_source",choice="TV")
+        self.assertEqual(model.resolve_action(action,self.state(source="USB",source_list=["USB","TV"])),("media_player","select_source",{"entity_id":"media_player.wiim","source":"TV"}))
+        with self.assertRaises(ValueError):model.resolve_action(action,self.state(source="USB",source_list=["USB"]))
+        with self.assertRaises(ValueError):self.binding("media_player.select_source")
+    def test_cycle_filtered_and_wrap(self):
+        action=self.binding("media_player.source_next",choices=["TV","Optical In","Spotify"])
+        self.assertEqual(model.resolve_action(action,self.state(source="Optical In",source_list=["USB","TV","Optical In","DLNA"]))[2]["source"],"TV")
+        self.assertEqual(model.resolve_action(action,self.state(source="USB",source_list=["USB","TV","Optical In","DLNA"]))[2]["source"],"TV")
+        with self.assertRaises(ValueError):model.resolve_action(action,self.state(source="USB",source_list=["USB"]))
+        action=self.binding("media_player.source_previous")
+        self.assertEqual(model.resolve_action(action,self.state(source="USB",source_list=["USB","DLNA"]))[2]["source"],"DLNA")
+    def test_sound_mode_and_shuffle_repeat(self):
+        action=self.binding("media_player.sound_mode_next")
+        self.assertEqual(model.resolve_action(action,self.state(sound_mode="Off",sound_mode_list=["Off","Flat"]))[2]["sound_mode"],"Flat")
+        action=self.binding("media_player.select_sound_mode",choice="Off")
+        self.assertEqual(model.resolve_action(action,self.state(sound_mode_list=["Off","Flat"]))[2]["sound_mode"],"Off")
+        action=self.binding("media_player.shuffle_toggle")
+        self.assertTrue(model.resolve_action(action,self.state(shuffle=False))[2]["shuffle"])
+        action=self.binding("media_player.shuffle_set",choice="off")
+        self.assertFalse(model.resolve_action(action,self.state())[2]["shuffle"])
+        action=self.binding("media_player.repeat_cycle")
+        self.assertEqual(model.resolve_action(action,self.state(repeat="one"))[2]["repeat"],"off")
+        with self.assertRaises(ValueError):self.binding("media_player.repeat_set",choice="invalid")

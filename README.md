@@ -1,6 +1,6 @@
 # Button+ Studio
 
-Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.7.0 is a development preview, not a production-ready HACS release.
+Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.8.0 is a development preview, not a production-ready HACS release.
 
 ## What is implemented
 
@@ -84,3 +84,11 @@ Main text / label color edits the firmware-wide core.color value. The preview ap
 - Learn button selects the next observed physical press in the editor; the preview highlights the recent button. It does not create bindings. MQTT events remain bounded.
 - Device resource monitor shows physical layout counts and SVG source size, not actual heap allocation. It displays matching HA memory sensors or an explicitly selected sensor if available. V1 firmware diagnostics without a corresponding HA sensor remain unavailable; no memory figure is fabricated. Virtual pages are deferred pending native navigation/display protocol validation.
 - Layout and stored runtime remain separate. Existing profiles migrate with default fields and retain prior custom/native LED transport. Only native labels/icons require default schema. No automatic firmware changes are performed.
+
+### 0.8.0 media control and live choices
+
+- Actions are grouped by lighting, media playback, volume, source/EQ, covers and other; saved service identifiers remain unchanged. The inspector lists all configured events for the selected button. Click one to edit it.
+- Select input source or sound mode / EQ uses the actual target entity's source_list or sound_mode_list. Specific choices are checked against the live list again at runtime. Next/previous cycles wrap around; an optional multi-select restricts the cycle to a subset, with missing entries skipped. If no valid choices remain, the event monitor displays the failure without sending an unsupported service call.
+- Shuffle can be toggled or set explicitly; repeat can be cycled (off → all → one → off) or set explicitly. Play, pause, stop, media-player power and explicit light/switch on/off are also available. Actual service support depends on the selected HA integration.
+- Music Assistant can be identified using a separate MA media_player's app_id (music_assistant) or source (Music Assistant Queue). A WiiM may instead report DLNA; that indicates the transport, not the underlying provider. An LED condition can use the separate entity as its optional other entity ID. Set paused/off fallback conditions first as appropriate, and check the actual player state; do not assume Library track IDs identify providers.
+- Native source/EQ choices and transport are managed in HA, not stored as custom firmware topics. No extra physical page is required. Test new actions once before enabling a runtime binding. Virtual pages are still pending protocol validation.

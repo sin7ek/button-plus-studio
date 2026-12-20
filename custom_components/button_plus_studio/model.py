@@ -12,6 +12,12 @@ _ACTIONS = {"light.toggle", "switch.toggle", "cover.open_cover", "cover.close_co
             "media_player.media_next_track", "media_player.media_previous_track",
             "media_player.volume_step_up", "media_player.volume_step_down", "media_player.volume_set", "media_player.volume_mute",
             "light.dim_up", "light.dim_down",
+            "media_player.select_source", "media_player.source_next", "media_player.source_previous",
+            "media_player.select_sound_mode", "media_player.sound_mode_next", "media_player.sound_mode_previous",
+            "media_player.shuffle_toggle", "media_player.shuffle_set", "media_player.repeat_cycle", "media_player.repeat_set",
+            "media_player.media_play", "media_player.media_pause", "media_player.media_stop",
+            "media_player.turn_on", "media_player.turn_off", "light.turn_on", "light.turn_off",
+            "switch.turn_on", "switch.turn_off",
             "script.turn_on", "scene.turn_on", "automation.trigger", "fan.toggle"}
 
 DYNAMIC_ICONS = {
@@ -64,12 +70,60 @@ def match_value(actual, expected, operator):
     actual, expected = str(actual).casefold(), expected.casefold()
     return expected in actual if operator == "contains" else actual == expected
 
+CHOICE_ACTIONS = {"media_player.select_source": "source_list", "media_player.select_sound_mode": "sound_mode_list"}
+CYCLE_ACTIONS = {"media_player.source_next":"source_list","media_player.source_previous":"source_list",
+                 "media_player.sound_mode_next":"sound_mode_list","media_player.sound_mode_previous":"sound_mode_list"}
+
+def available_choices(attrs, key):
+    values = attrs.get(key)
+    if not isinstance(values, (list, tuple)):
+        return []
+    return list(dict.fromkeys(v for v in values if isinstance(v,str) and 1 <= len(v) <= 120 and v.strip()))[:256]
+
+def cycle_choice(choices, current, previous=False):
+    if not choices:
+        raise ValueError("No current choices exposed by player")
+    if current not in choices:
+        return choices[-1] if previous else choices[0]
+    return choices[(choices.index(current) + (-1 if previous else 1)) % len(choices)]
+
 def resolve_action(action, state):
     """Translate Studio-only actions to bounded HA service calls."""
     domain, service = action["service"].split(".")
     data = {"entity_id": action["entity"]}
     attrs = state.attributes
-    if service in ("volume_step_up", "volume_step_down"):
+    if service in ("select_source", "source_next", "source_previous", "select_sound_mode", "sound_mode_next", "sound_mode_previous"):
+        field = "source" if service in ("select_source","source_next","source_previous") else "sound_mode"
+        options = available_choices(attrs, field+"_list")
+        if service.startswith("select_"):
+            choice = action["choice"]
+            if choice not in options:
+                raise ValueError(f"{field} choice unavailable in current player list: {choice}")
+        else:
+            allowed = action.get("choices", [])
+            if allowed:
+                options = [choice for choice in allowed if choice in options]
+            choice = cycle_choice(options, attrs.get(field), service.endswith("_previous"))
+        service = "select_"+field
+        data[field] = choice
+    elif service in ("shuffle_toggle","shuffle_set"):
+        if service == "shuffle_toggle":
+            if type(attrs.get("shuffle")) is not bool:
+                raise ValueError("Player shuffle state unavailable")
+            data["shuffle"] = not attrs["shuffle"]
+        else:
+            data["shuffle"] = action["choice"] == "on"
+        service = "shuffle_set"
+    elif service in ("repeat_cycle","repeat_set"):
+        modes = ["off","all","one"]
+        if service == "repeat_cycle":
+            if attrs.get("repeat") not in modes:
+                raise ValueError("Player repeat state unavailable")
+            data["repeat"] = cycle_choice(modes,attrs["repeat"])
+        else:
+            data["repeat"] = action["choice"]
+        service = "repeat_set"
+    elif service in ("volume_step_up", "volume_step_down"):
         current = attrs.get("volume_level")
         if not isinstance(current, (int,float)) or not math.isfinite(current) or not 0 <= current <= 1:
             raise ValueError("Player volume_level unavailable")
@@ -145,6 +199,20 @@ def validate_profile(raw):
             binding["step"] = bounded_int(b.get("step", 2), 1, 25, "step")
             binding["maximum"] = bounded_int(b.get("maximum", 60), 1, 100, "maximum")
             binding["value"] = bounded_int(b.get("value", 20), 0, 100, "value")
+        if service in CHOICE_ACTIONS or service in ("media_player.shuffle_set", "media_player.repeat_set"):
+            choice = b.get("choice")
+            if not isinstance(choice,str) or not 1 <= len(choice) <= 120 or not choice.strip():
+                raise ValueError("Select an action choice")
+            if service == "media_player.shuffle_set" and choice not in ("on","off"):
+                raise ValueError("Invalid shuffle mode")
+            if service == "media_player.repeat_set" and choice not in ("off","all","one"):
+                raise ValueError("Invalid repeat mode")
+            binding["choice"] = choice
+        if service in CYCLE_ACTIONS:
+            choices = b.get("choices", [])
+            if not isinstance(choices,list) or len(choices)>256 or any(not isinstance(v,str) or not 1<=len(v)<=120 or not v.strip() for v in choices):
+                raise ValueError("Invalid source or sound-mode cycle choices")
+            binding["choices"] = list(dict.fromkeys(choices))
         if service in REPEAT_ACTIONS:
             binding["interval"] = bounded_int(b.get("interval", 300), 200, 2000, "repeat interval")
         bindings.append(binding)

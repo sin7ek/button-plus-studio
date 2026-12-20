@@ -75,3 +75,14 @@ assert.ok(studio.renderLedEditor(studio.button(4)).includes('id="conditions"'));
 assert.ok(studio.actionParamsHTML("media_player.volume_step_up").includes("actInterval"));
 assert.ok(studio.memoryPanel().includes("Layout counts"));
 console.log("Conditional colors, dynamic text/icons, bounded action UI and memory panel tests passed");
+
+studio._hass={states:{"media_player.wiim":{state:"playing",attributes:{source:"Spotify",source_list:["USB","Spotify","Network"],sound_mode_list:["Off","Flat"]}}}};
+assert.ok(studio.actionParamsHTML("media_player.select_source",{choice:"Spotify",entity:"media_player.wiim"}).includes("Spotify"));
+assert.ok(studio.actionParamsHTML("media_player.source_next",{choices:["TV"],entity:"media_player.wiim"}).includes("currently unavailable"));
+assert.ok(studio.actionParamsHTML("media_player.select_sound_mode",{},"media_player.wiim").includes("Flat"));
+vm.runInContext("globalThis.actionsForTest=actionOptions;globalThis.choicesForTest=choiceOptions",ctx);
+assert.ok(ctx.actionsForTest("media_player.volume_step_down").includes("Volume down (custom step)"));
+assert.deepEqual(normalize(ctx.choicesForTest("media_player.repeat_set","",{})),["off","all","one"]);
+studio.bindButton(studio.button(4),"media_player.wiim","media_player.select_source","shortpress",{choice:"Spotify"});
+assert.ok(studio.renderButtonBindings(studio.button(4)).includes("Select input source"));
+console.log("Live media choice UI, grouped actions and binding overview tests passed");
