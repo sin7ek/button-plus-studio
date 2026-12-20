@@ -1,6 +1,6 @@
 # Button+ Studio — development handover
 
-Version: 0.5.0 development preview. Repository: sin7ek/button-plus-studio.
+Version: 0.5.1 development preview. Repository: sin7ek/button-plus-studio.
 
 ## Design decisions
 Keep original firmware and HA MQTT discovery. Studio is a configuration/editor/runtime layer, not a separate broker. Native page navigation; HA performs explicit entity actions. Preserve existing config through import/export. Default runtime disabled. No automatic changes upon install/import.
@@ -22,3 +22,5 @@ Observed topics:
 8. Test restart/reconnect and several devices, V2 compatibility, localization (NL/EN), release packaging.
 
 0.3.0 physical label write confirmed on V1 firmware 3.1.7. 0.4.0 and 0.5.0 not yet validated on hardware or real HA frontend.
+
+Tester confirmed v0.5.0 event monitor on V1 firmware 3.1.7: click, release, shortpress and repeated longpress. Reported light action and RGB not working. 0.5.1 adds per-event result, direct confirmed HA service test and explicit RGB publish tests, and normalizes RGB topic payload field. Both physical routes remain unconfirmed.

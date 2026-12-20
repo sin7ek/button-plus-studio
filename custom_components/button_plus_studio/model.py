@@ -76,6 +76,17 @@ def display_topic(device, item):
     # Explicit custom topic added by the generated firmware configuration.
     return f"buttonplus/studio/{device_id(device)}/display/{int(item)}"
 
+def action_status(profile, button, event, retained=False):
+    if retained:
+        return "Retained event ignored"
+    if not profile:
+        return "No saved profile"
+    if not profile["enabled"]:
+        return "Runtime disabled"
+    if not matching_action(profile, button, event):
+        return "No matching binding"
+    return "Queued"
+
 def matching_action(profile, button, event):
     if profile and profile["enabled"]:
         return next((b for b in profile["bindings"] if b["button"] == button and b["event"] == event), None)

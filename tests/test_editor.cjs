@@ -21,7 +21,7 @@ assert.equal(studio.config.buttons.find(x=>x.buttonid==="3-2").topics.length,0);
 assert.equal(new Set(studio.config.displayitems.map(i=>i.displayitemid)).size,studio.config.displayitems.length);
 studio.setLedRule(studio.button(3),"front","light.demo","on","#00ff00","#000000");
 assert.equal(studio.profile.leds.length,1);
-assert.ok(studio.button(3).topics.some(t=>t.eventtype===28));
+assert.ok(studio.button(3).topics.some(t=>t.eventtype===28&&t.payload===""));
 assert.equal(studio.ledColor(studio.button(3),"front"),"#000000");
 studio._hass={states:{"light.demo":{state:"on"}}};
 assert.equal(studio.ledColor(studio.button(3),"front"),"#00ff00");

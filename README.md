@@ -1,6 +1,6 @@
 # Button+ Studio
 
-Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.5.0 is a development preview, not a production-ready HACS release.
+Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.5.1 is a development preview, not a production-ready HACS release.
 
 ## What is implemented
 
@@ -64,3 +64,7 @@ Select a BAR button, choose front or wall LED, select an HA entity, enter its ac
 ### Search and templates (0.5.0)
 
 Search by friendly name, entity ID or live state. Pick a result (up to 40 are displayed; refine the search for more). The action picker only suggests entities in the selected service domain. Display and LED bindings can search all entities. Templates append a new page without actions or bindings; assign those explicitly, then apply the layout. If global display fields exist, move them to page 1 first to avoid overlaps. Icons may replace the main label on firmware. On V1 without PSRAM, start with a small number of pages and icons. Device discovery is passive: an MQTT device may have no known IP, in which case enter it manually. Studio never scans the network.
+
+### 0.5.1 troubleshooting
+
+Use Test action to invoke a selected allowed HA service once with confirmation, independently of the saved runtime. The MQTT monitor now shows whether a saved binding matched and whether its HA call completed. This is not confirmation of the physical light state. Use Test active color or Test other color after applying an LED rule to the panel; these send a single non-retained custom-topic message without enabling the runtime. Re-set existing LED rules and apply layout to replace the earlier boolean payload field with an empty string. Save the enabled runtime to resume state feedback. Physical response still requires validation.

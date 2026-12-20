@@ -19,7 +19,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .device import read_config, apply_layout
 from homeassistant.helpers.event import async_track_state_change_event
 from .const import DOMAIN, PANEL, VERSION
-from .model import parse_event, validate_profile, matching_action, display_topic, display_payload, parse_display_state, led_topic, led_payload
+from .model import parse_event, validate_profile, matching_action, action_status, display_topic, display_payload, parse_display_state, led_topic, led_payload
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -79,10 +79,14 @@ class Runtime:
         if not parsed:
             return
         device, button, event = parsed
-        self.events.appendleft({"time":datetime.now(timezone.utc).isoformat(), "device":device, "button":button, "event":event})
-        action = matching_action(self.profiles.get(device), button, event)
-        if action and not getattr(message, "retain", False):
-            self.hass.async_create_task(self.execute(action))
+        profile = self.profiles.get(device)
+        retained = getattr(message, "retain", False)
+        record = {"time":datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "device":device, "button":button, "event":event, "result":action_status(profile, button, event, retained)}
+        self.events.appendleft(record)
+        action = matching_action(profile, button, event)
+        if action and not retained:
+            record["action"] = action["service"] + " → " + action["entity"]
+            self.hass.async_create_task(self.execute(action, record))
 
     @callback
     def receive_display(self, message):
@@ -96,12 +100,23 @@ class Runtime:
         if len(self.display_values[device]) > 128:
             self.display_values[device].pop(next(iter(self.display_values[device])))
 
-    async def execute(self, action):
+    async def execute(self, action, record=None):
         domain, service = action["service"].split(".")
         try:
+            if not self.hass.states.get(action["entity"]):
+                raise ValueError("HA entity not found")
+            if not self.hass.services.has_service(domain, service):
+                raise ValueError("HA service not available")
             await self.hass.services.async_call(domain, service, {"entity_id":action["entity"]}, blocking=True)
-        except Exception:
+        except Exception as err:
             _LOGGER.exception("Button+ Studio action failed")
+            result = "Failed: " + type(err).__name__ + ": " + str(err)[:160]
+            if record is not None:
+                record["result"] = result
+            return {"ok":False, "message":result}
+        if record is not None:
+            record["result"] = "HA service completed"
+        return {"ok":True, "message":"HA service completed (physical state not verified)"}
 
     @callback
     def track(self):
@@ -151,6 +166,8 @@ class Runtime:
 
 async def async_setup(hass, config):
     await hass.http.async_register_static_paths([StaticPathConfig("/button-plus-studio-assets", str(Path(__file__).parent / "www"), False)])
+    ws.async_register_command(hass, test_action)
+    ws.async_register_command(hass, test_led)
     ws.async_register_command(hass, get_state)
     ws.async_register_command(hass, save_profile)
     ws.async_register_command(hass, get_device_config)
@@ -259,3 +276,37 @@ def get_discovered(hass, connection, msg):
         connection.send_error(msg["id"], "not_loaded", "Integration is not loaded")
         return
     connection.send_result(msg["id"], runtime.discovered())
+
+@ws.websocket_command({vol.Required("type"): DOMAIN + "/test_action",
+                       vol.Required("device_id"): str, vol.Required("binding"): dict})
+@ws.require_admin
+@ws.async_response
+async def test_action(hass, connection, msg):
+    runtime = hass.data.get(DOMAIN)
+    if not runtime:
+        connection.send_error(msg["id"], "not_loaded", "Integration is not loaded")
+        return
+    try:
+        profile = validate_profile({"device_id":msg["device_id"], "bindings":[msg["binding"]]})
+    except (ValueError, TypeError, AttributeError) as err:
+        connection.send_error(msg["id"], "invalid_binding", str(err))
+        return
+    connection.send_result(msg["id"], await runtime.execute(profile["bindings"][0]))
+
+@ws.websocket_command({vol.Required("type"): DOMAIN + "/test_led",
+                       vol.Required("device_id"): str, vol.Required("button"): str,
+                       vol.Required("side"): str, vol.Required("color"): str})
+@ws.require_admin
+@ws.async_response
+async def test_led(hass, connection, msg):
+    if DOMAIN not in hass.data:
+        connection.send_error(msg["id"], "not_loaded", "Integration is not loaded")
+        return
+    try:
+        binding = validate_profile({"device_id":msg["device_id"], "leds":[{"button":msg["button"], "side":msg["side"], "entity":"light.test", "active":"on", "on":msg["color"], "off":"#000000"}]})["leds"][0]
+        topic = led_topic(msg["device_id"], binding["button"], binding["side"])
+        await mqtt.async_publish(hass, topic, binding["on"], qos=0, retain=False)
+    except Exception as err:
+        connection.send_error(msg["id"], "led_test_failed", str(err)[:160])
+        return
+    connection.send_result(msg["id"], {"topic":topic, "message":"MQTT publish completed; physical LED response not verified"})

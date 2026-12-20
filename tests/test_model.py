@@ -24,6 +24,14 @@ class ProtocolTests(unittest.TestCase):
         profile["enabled"]=True
         self.assertEqual(model.matching_action(profile,"3-1","shortpress")["entity"],"light.living")
         self.assertIsNone(model.matching_action(profile,"3-1","release"))
+    def test_action_status(self):
+        profile=model.validate_profile({"device_id":"test","bindings":[{"button":"7-1","event":"shortpress","entity":"light.living","service":"light.toggle"}]})
+        self.assertEqual(model.action_status(None,"7-1","shortpress"),"No saved profile")
+        self.assertEqual(model.action_status(profile,"7-1","shortpress"),"Runtime disabled")
+        profile["enabled"]=True
+        self.assertEqual(model.action_status(profile,"7-1","release"),"No matching binding")
+        self.assertEqual(model.action_status(profile,"7-1","shortpress",True),"Retained event ignored")
+        self.assertEqual(model.action_status(profile,"7-1","shortpress"),"Queued")
     def test_invalid_action(self):
         with self.assertRaises(ValueError):
             model.validate_profile({"device_id":"test","bindings":[{"button":"3-1","event":"click","entity":"light.living","service":"homeassistant.restart"}]})
