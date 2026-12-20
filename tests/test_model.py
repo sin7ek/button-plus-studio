@@ -13,6 +13,10 @@ class ProtocolTests(unittest.TestCase):
     def test_no_display_or_bad_payload(self):
         for topic,payload in [("buttonplus/btn_demo/displayitem/2/value/state","2975"),("buttonplus/id/button/3-1/pushbutton","bad"),("buttonplus/id/button/3-1/pushbutton","[]"),("buttonplus/id/button/3-1/pushbutton",'{"event_type":"oops"}')]:
             self.assertIsNone(model.parse_event(topic,payload))
+    def test_display_feedback(self):
+        self.assertEqual(model.parse_display_state("buttonplus/btn_demo/displayitem/2/value/state","2975"),("btn_demo","2","2975"))
+        self.assertIsNone(model.parse_display_state("buttonplus/btn_demo/button/3-1/pushbutton","2975"))
+        self.assertIsNone(model.parse_display_state("buttonplus/btn_demo/displayitem/2/value/set","2975"))
     def test_profile_disabled_default(self):
         profile=model.validate_profile({"device_id":"test","password":"secret","bindings":[{"button":"3-1","event":"shortpress","entity":"light.living","service":"light.toggle"}]})
         self.assertNotIn("password",profile)

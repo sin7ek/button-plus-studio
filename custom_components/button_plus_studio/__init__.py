@@ -1,6 +1,8 @@
 """Button+ Studio integration."""
 from pathlib import Path
 import logging
+import asyncio
+import aiohttp
 from collections import deque
 from datetime import datetime, timezone
 
@@ -9,9 +11,11 @@ from homeassistant.components import mqtt, frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from .device import read_config
 from homeassistant.helpers.event import async_track_state_change_event
 from .const import DOMAIN, PANEL, VERSION
-from .model import parse_event, validate_profile, matching_action, display_topic, display_payload
+from .model import parse_event, validate_profile, matching_action, display_topic, display_payload, parse_display_state
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -21,7 +25,9 @@ class Runtime:
         self.store = Store(hass, 1, DOMAIN)
         self.profiles = {}
         self.events = deque(maxlen=150)
-        self.unsub = None
+        self.unsub = []
+        self.display_values = {}
+        self.save_lock = asyncio.Lock()
         self.untrack = None
         self.last = {}
 
@@ -33,7 +39,8 @@ class Runtime:
                 self.profiles[profile["device_id"]] = profile
             except (ValueError, TypeError, AttributeError):
                 _LOGGER.warning("Skipping invalid Studio profile")
-        self.unsub = await mqtt.async_subscribe(self.hass, "buttonplus/+/button/+/pushbutton", self.receive)
+        self.unsub.append(await mqtt.async_subscribe(self.hass, "buttonplus/+/button/+/pushbutton", self.receive))
+        self.unsub.append(await mqtt.async_subscribe(self.hass, "buttonplus/+/displayitem/+/value/state", self.receive_display))
         self.track()
 
     @callback
@@ -46,6 +53,18 @@ class Runtime:
         action = matching_action(self.profiles.get(device), button, event)
         if action and not getattr(message, "retain", False):
             self.hass.async_create_task(self.execute(action))
+
+    @callback
+    def receive_display(self, message):
+        parsed = parse_display_state(message.topic, message.payload)
+        if not parsed:
+            return
+        device, item, value = parsed
+        if device not in self.display_values and len(self.display_values) >= 32:
+            self.display_values.pop(next(iter(self.display_values)))
+        self.display_values.setdefault(device, {})[item] = value
+        if len(self.display_values[device]) > 128:
+            self.display_values[device].pop(next(iter(self.display_values[device])))
 
     async def execute(self, action):
         domain, service = action["service"].split(".")
@@ -86,8 +105,9 @@ class Runtime:
                     self.hass.async_create_task(mqtt.async_publish(self.hass, topic, payload, qos=0, retain=True))
 
     def stop(self):
-        if self.unsub:
-            self.unsub()
+        for unsub in self.unsub:
+            unsub()
+        self.unsub.clear()
         if self.untrack:
             self.untrack()
 
@@ -95,6 +115,7 @@ async def async_setup(hass, config):
     await hass.http.async_register_static_paths([StaticPathConfig("/button-plus-studio-assets", str(Path(__file__).parent / "www"), False)])
     ws.async_register_command(hass, get_state)
     ws.async_register_command(hass, save_profile)
+    ws.async_register_command(hass, get_device_config)
     return True
 
 async def async_setup_entry(hass, entry):
@@ -120,7 +141,7 @@ def get_state(hass, connection, msg):
     if not runtime:
         connection.send_error(msg["id"], "not_loaded", "Integration is not loaded")
         return
-    connection.send_result(msg["id"], {"profiles":list(runtime.profiles.values()), "events":list(runtime.events)})
+    connection.send_result(msg["id"], {"profiles":list(runtime.profiles.values()), "events":list(runtime.events), "display_values":runtime.display_values})
 
 @ws.websocket_command({vol.Required("type"): DOMAIN + "/save", vol.Required("profile"): dict})
 @ws.require_admin
@@ -132,11 +153,30 @@ async def save_profile(hass, connection, msg):
         return
     try:
         profile = validate_profile(msg["profile"])
-        profiles = {**runtime.profiles, profile["device_id"]:profile}
-        await runtime.store.async_save({"profiles":list(profiles.values())})
-        runtime.profiles = profiles
-        runtime.track()
+        async with runtime.save_lock:
+            profiles = {**runtime.profiles, profile["device_id"]:profile}
+            await runtime.store.async_save({"profiles":list(profiles.values())})
+            runtime.profiles = profiles
+            runtime.track()
     except (ValueError, TypeError, AttributeError) as err:
         connection.send_error(msg["id"], "invalid_profile", str(err))
         return
     connection.send_result(msg["id"], profile)
+
+@ws.websocket_command({vol.Required("type"): DOMAIN + "/read_config", vol.Required("address"): str})
+@ws.require_admin
+@ws.async_response
+async def get_device_config(hass, connection, msg):
+    """Fetch existing JSON over the HA LAN connection, never write."""
+    if DOMAIN not in hass.data:
+        connection.send_error(msg["id"], "not_loaded", "Integration is not loaded")
+        return
+    try:
+        config = await read_config(async_get_clientsession(hass), msg["address"])
+    except (aiohttp.ClientError, TimeoutError):
+        connection.send_error(msg["id"], "device_unreachable", "Could not reach Button+ at this address")
+        return
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_config", str(err))
+        return
+    connection.send_result(msg["id"], config)

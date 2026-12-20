@@ -8,17 +8,17 @@ const opt = (v, current) => '<option value="'+E(v)+'" '+(v===current?'selected':
 class Studio extends HTMLElement {
   constructor() {
     super(); this.attachShadow({mode:"open"}); this.page=1; this.selected=null; this.config=null;
-    this.profile=null; this.profiles=[]; this.events=[]; this.paused=false; this.notice=""; this._busy=false;
+    this.profile=null; this.profiles=[]; this.events=[]; this.displayValues={}; this.address=""; this.original=null; this.reading=false; this.paused=false; this.notice=""; this._busy=false;
   }
-  set hass(v) { this._hass=v; if(!this._started && v){this._started=true;this.render();this.refresh(true);} }
+  set hass(v) { this._hass=v; if(!this._started && v){this._started=true;this.render();this.refresh(true);} else if(v){this.updatePreview();} }
   connectedCallback(){this.render();this.timer=setInterval(()=>{if(!this.paused && this._hass && this.isConnected)this.refresh(false)},2000)}
   disconnectedCallback(){clearInterval(this.timer)}
   async refresh(initial){
     if(this._busy)return; this._busy=true;
     try {
       const result=await this._hass.callWS({type:DOMAIN+"/state"});
-      this.profiles=result.profiles; this.events=result.events;
-      if(initial)this.render(); else this.renderMonitor();
+      this.profiles=result.profiles; this.events=result.events; this.displayValues=result.display_values||{};
+      if(initial)this.render(); else {this.renderMonitor();this.updatePreview();}
     }catch(e){this.notice=e.message||String(e); if(initial)this.render()}
     finally{this._busy=false}
   }
@@ -27,9 +27,40 @@ class Studio extends HTMLElement {
     if(!raw?.core || !Array.isArray(raw.buttons)||!Array.isArray(raw.displayitems)||!Array.isArray(raw.brokers))throw Error("Not a Button+ JSON configuration");
     const id=raw.core.deviceid||raw.info?.id;
     if(!/^[A-Za-z0-9_-]{1,64}$/.test(id||""))throw Error("Invalid device ID");
-    this.config=clone(raw);this.profile=clone(this.profiles.find(p=>p.device_id===id)||{device_id:id,enabled:false,bindings:[],displays:[]});this.page=1;this.selected=null;this.notice="Imported locally. Nothing has been sent to the panel.";this.render()
+    this.original=clone(raw);this.config=clone(raw);this.profile=clone(this.profiles.find(p=>p.device_id===id)||{device_id:id,enabled:false,bindings:[],displays:[]});this.page=1;this.selected=null;this.notice="Imported locally. Nothing has been sent to the panel.";this.render()
   }
-  openProfile(id){this.profile=clone(this.profiles.find(p=>p.device_id===id));this.config=null;this.selected=null;this.render()}
+  openProfile(id){this.profile=clone(this.profiles.find(p=>p.device_id===id));this.config=null;this.original=null;this.selected=null;this.render()}
+  async readDevice(){
+    if(this.reading)return;
+    if(this.config && this.hasChanges && !confirm("Discard the current unsaved layout draft?"))return;
+    this.reading=true;this.notice="Reading device configuration…";this.render();
+    try{const raw=await this._hass.callWS({type:DOMAIN+"/read_config",address:this.address.trim()});
+      this.importConfig(raw);this.notice="Device configuration loaded. Read-only; no changes sent.";
+    }catch(e){this.notice=e.message||String(e);}
+    finally{this.reading=false;this.render()}
+  }
+  get hasChanges(){return this.config&&this.original&&JSON.stringify(this.config)!==JSON.stringify(this.original)}
+  get changeSummary(){
+    if(!this.original||!this.config)return "";
+    return ["core","buttons","displayitems","brokers","sensors"].filter(k=>JSON.stringify(this.original[k])!==JSON.stringify(this.config[k])).join(", ")||"None";
+  }
+  displayValue(item){
+    const binding=this.profile?.displays.find(x=>x.id===String(item.displayitemid));
+    const raw=binding?this._hass?.states?.[binding.entity]?.state:this.displayValues[this.id]?.[String(item.displayitemid)];
+    if(raw===undefined||raw===null)return "—";
+    const n=Number(raw);return raw!==""&&Number.isFinite(n)&&Number.isInteger(item.round)&&item.round>=0&&item.round<=6?n.toFixed(item.round):String(raw);
+  }
+  updatePreview(){
+    if(!this.config)return;
+    this.shadowRoot.querySelectorAll("[data-field]").forEach(el=>{
+      const item=this.config.displayitems.find(x=>String(x.displayitemid)===el.dataset.field);
+      const value=el.querySelector(".live-value");if(item&&value)value.textContent=this.displayValue(item)
+    });
+  }
+  download(raw,suffix){
+    const blob=new Blob([JSON.stringify(raw,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob);
+    const a=document.createElement("a");a.href=url;a.download=this.id+suffix+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
   get pages(){return [...new Set([1,...(this.config?.buttons||[]).map(b=>Number(b.page)),...(this.config?.displayitems||[]).map(b=>Number(b.page))])].filter(n=>n>0).sort((a,b)=>a-b)}
   get broker(){return this.config?.brokers.find(b=>b.defaultschema)?.brokerid}
   button(pos,create=false){
@@ -72,8 +103,7 @@ class Studio extends HTMLElement {
     try{const p=await this._hass.callWS({type:DOMAIN+"/save",profile:this.profile});this.profile=p;this.notice=p.enabled?"Runtime bindings saved and enabled.":"Runtime bindings saved (disabled).";await this.refresh(false);this.render()}catch(e){this.notice=e.message||String(e);this.render()}
   }
   exportConfig(){
-    const blob=new Blob([JSON.stringify(this.config,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob);
-    const a=document.createElement("a");a.href=url;a.download=this.id+"-studio.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    this.download(this.config,"-studio");
     this.notice="Exported draft. Keep your original backup and restore actual broker credentials if redacted.";this.render()
   }
   get selectedItem(){return this.selected?.kind==="display"?this.config?.displayitems.find(x=>String(x.displayitemid)===this.selected.id):null}
@@ -93,13 +123,16 @@ class Studio extends HTMLElement {
     const cfg=this.config,p=this.profile;
     let device=cfg?'<div class="device"><div class="display" id="display">'+cfg.displayitems.filter(i=>i.page===0||i.page===this.page).map(i=>{
       const binding=p.displays.find(x=>x.id===String(i.displayitemid));
-      const v=binding?this._hass?.states[binding.entity]?.state:"—";
-      return '<button class="field" data-field="'+E(i.displayitemid)+'" style="left:'+Math.max(0,Math.min(100,Number(i.x)||0))+'%;top:'+Math.max(0,Math.min(100,Number(i.y)||0))+'%;width:'+Math.max(10,Math.min(100,Number(i.width)||47))+'%"><small>'+E(i.label)+'</small><strong>'+E(v??"—")+' <small>'+E(i.unit)+'</small></strong></button>'
+      const v=this.displayValue(i);
+      return '<button class="field" data-field="'+E(i.displayitemid)+'" style="left:'+Math.max(0,Math.min(100,Number(i.x)||0))+'%;top:'+Math.max(0,Math.min(100,Number(i.y)||0))+'%;width:'+Math.max(10,Math.min(100,Number(i.width)||47))+'%"><small>'+E(i.label)+'</small><strong><span class="live-value">'+E(v??"—")+'</span> <small>'+E(i.unit)+'</small></strong></button>'
     }).join("")+'</div><div class="nav"><button data-pos="1">‹</button><span>PAGE '+this.page+'</span><button data-pos="2">›</button></div>'+[3,5,7].map(n=>'<div class="bar">'+[n,n+1].map(pos=>{const b=this.button(pos);return '<button data-pos="'+pos+'"><small>'+E(b?.toplabel||"Unassigned")+'</small><strong>'+E(b?.label||"")+'</strong></button>'}).join("")+'</div>').join("")+'</div>':'<div class="empty">Import an existing Button+ JSON configuration to open the layout editor.</div>';
-    this.shadowRoot.innerHTML='<style>'+CSS+'</style><header><button id="menu" class="secondary" aria-label="Open sidebar">☰</button><div><h1>Button+ Studio</h1><p>Home Assistant · Local MQTT</p></div><span class="version">0.1.0</span></header><main><div class="toolbar"><label class="file">Import JSON<input id="import" type="file" accept=".json,application/json"></label><button id="export" '+(!cfg?"disabled":"")+'>Export draft</button><button id="save" '+(!p?"disabled":"")+'>Save runtime</button><select id="profiles"><option value="">Saved profiles</option>'+this.profiles.map(x=>opt(x.device_id,p?.device_id)).join("")+'</select></div><p class="notice" role="status">'+E(this.notice)+'</p>'+(p?'<label class="toggle"><input id="enabled" type="checkbox" '+(p.enabled?"checked":"")+'> Enable runtime actions and display publishing after Save runtime</label>':'')+'<section class="layout"><div><div class="pages">'+(cfg?this.pages.map(n=>'<button data-page="'+n+'" class="'+(n===this.page?"active":"secondary")+'">'+n+'</button>').join("")+'<button id="addPage" class="secondary">+ Page</button><button id="global" class="secondary">Global → page 1</button>':'')+'</div>'+device+(cfg?'<div class="toolbar"><button id="addItem">+ Field</button><button id="nav" class="secondary">Set navigation</button></div>':'')+'</div><aside>'+this.renderInspector()+'</aside></section>'+(p?'<details><summary>Runtime bindings ('+(p.bindings.length+p.displays.length)+')</summary><pre>'+E(JSON.stringify(p,null,2))+'</pre></details>':'')+'<section class="monitor"><div class="toolbar"><h2>MQTT event monitor</h2><button id="pause" class="secondary">'+(this.paused?"Resume":"Pause")+'</button><button id="filter" class="secondary">'+(this.onlyCurrent?"All devices":"Current device only")+'</button></div><div id="monitor"></div></section></main>';
+    this.shadowRoot.innerHTML='<style>'+CSS+'</style><header><button id="menu" class="secondary" aria-label="Open sidebar">☰</button><div><h1>Button+ Studio</h1><p>Home Assistant · Local MQTT</p></div><span class="version">0.2.0</span></header><main><div class="toolbar connection"><label for="address">Button+ IP</label><input id="address" placeholder="192.168.x.x" value="'+E(this.address)+'" autocomplete="off"><button id="read" '+(this.reading?"disabled":"")+'>'+(this.reading?"Reading…":"Read device")+'</button><span class="muted">Read-only</span></div><div class="toolbar"><label class="file">Import JSON<input id="import" type="file" accept=".json,application/json"></label><button id="export" '+(!cfg?"disabled":"")+'>Export draft</button><button id="backup" class="secondary" '+(!this.original?"disabled":"")+'>Original backup</button><button id="reset" class="secondary" '+(!this.original||!this.hasChanges?"disabled":"")+'>Reset layout</button><button id="save" '+(!p?"disabled":"")+'>Save runtime</button><select id="profiles"><option value="">Saved profiles</option>'+this.profiles.map(x=>opt(x.device_id,p?.device_id)).join("")+'</select></div><p class="notice" role="status">'+E(this.notice)+'</p>'+(cfg?'<div class="device-info"><b>'+E(this.id)+'</b> · Firmware '+E(cfg.info?.firmware||'unknown')+' · PSRAM '+E(cfg.info?.psram===false?'no':cfg.info?.psram===true?'yes':'unknown')+' · Changed sections: '+E(this.changeSummary)+'</div>':'')+(p?'<label class="toggle"><input id="enabled" type="checkbox" '+(p.enabled?"checked":"")+'> Enable runtime actions and display publishing after Save runtime</label>':'')+'<section class="layout"><div><div class="pages">'+(cfg?this.pages.map(n=>'<button data-page="'+n+'" class="'+(n===this.page?"active":"secondary")+'">'+n+'</button>').join("")+'<button id="addPage" class="secondary">+ Page</button><button id="global" class="secondary">Global → page 1</button>':'')+'</div>'+device+(cfg?'<div class="toolbar"><button id="addItem">+ Field</button><button id="nav" class="secondary">Set navigation</button></div>':'')+'</div><aside>'+this.renderInspector()+'</aside></section>'+(p?'<details><summary>Runtime bindings ('+(p.bindings.length+p.displays.length)+')</summary><pre>'+E(JSON.stringify(p,null,2))+'</pre></details>':'')+'<section class="monitor"><div class="toolbar"><h2>MQTT event monitor</h2><button id="pause" class="secondary">'+(this.paused?"Resume":"Pause")+'</button><button id="filter" class="secondary">'+(this.onlyCurrent?"All devices":"Current device only")+'</button></div><div id="monitor"></div></section></main>';
     const $=id=>this.shadowRoot.getElementById(id); const on=(id,fn)=>{if($(id))$(id).onclick=fn};
     on("menu",()=>this.dispatchEvent(new CustomEvent("hass-toggle-menu",{bubbles:true,composed:true})));
-    $("import").onchange=async e=>{try{this.importConfig(JSON.parse(await e.target.files[0].text()))}catch(err){this.notice=err.message;this.render()}};
+    $("address").oninput=e=>{this.address=e.target.value};
+    $("address").onkeydown=e=>{if(e.key==="Enter")this.readDevice()};
+    on("read",()=>this.readDevice());on("backup",()=>this.download(this.original,"-original"));on("reset",()=>{if(confirm("Reset layout and discard unsaved bindings?"))this.importConfig(this.original)});
+    $("import").onchange=async e=>{try{if(this.hasChanges&&!confirm("Discard unsaved layout changes?"))return;if(e.target.files[0])this.importConfig(JSON.parse(await e.target.files[0].text()))}catch(err){this.notice=err.message;this.render()}};
     $("profiles").onchange=e=>{if(e.target.value)this.openProfile(e.target.value)};
     on("export",()=>this.exportConfig());on("save",()=>this.save());on("pause",()=>{this.paused=!this.paused;this.render()});on("filter",()=>{this.onlyCurrent=!this.onlyCurrent;this.render()});
     if($("enabled"))$("enabled").onchange=e=>{p.enabled=e.target.checked};
@@ -113,7 +146,7 @@ class Studio extends HTMLElement {
     on("bind",()=>{const b=this.button(this.selected.pos,true);b.toplabel=$("toplabel").value;b.label=$("label").value;this.bindButton(b,$("entity").value,$("service").value,$("event").value);this.render()});
     on("displaySave",()=>{try{const b=this.selectedItem;for(const k of ["x","y","width","fontsize","round","page"]){if(!$(k).checkValidity())throw Error("Invalid "+k)}b.label=$("label").value;b.unit=$("unit").value;for(const k of ["x","y","width","fontsize","round","page"])b[k]=Number($(k).value);this.bindDisplay(b,$("entity").value);this.render()}catch(e){this.notice=e.message;this.render()}});
     on("deleteField",()=>{const id=this.selected.id;cfg.displayitems=cfg.displayitems.filter(i=>String(i.displayitemid)!==id);p.displays=p.displays.filter(i=>i.id!==id);this.selected=null;this.render()});
-    this.renderMonitor()
+    this.renderMonitor();this.updatePreview()
   }
   renderMonitor(){
     const el=this.shadowRoot.getElementById("monitor");if(!el)return;
@@ -132,7 +165,7 @@ button,.file{cursor:pointer;border:0;border-radius:8px;padding:10px 13px;backgro
 .layout{display:grid;grid-template-columns:minmax(230px,380px) minmax(240px,1fr);gap:24px;align-items:start}
 aside,details,.monitor{background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#d5dbe0);border-radius:14px;padding:18px;margin-bottom:16px}
 aside label{display:grid;gap:5px;margin:12px 0}input,select{width:100%;padding:10px;border:1px solid var(--divider-color,#d5dbe0);border-radius:7px;background:var(--primary-background-color,#f3f5f7);color:inherit;font:inherit}
-.toolbar select{width:auto}.toggle{display:flex;align-items:center;gap:8px;margin-bottom:15px}.toggle input{width:auto}.device{background:#1c2026;border:1px solid #343943;border-radius:12px;padding:12px;max-width:380px;color:#c3edf9}
+.connection input{width:180px}.device-info{padding:10px 12px;border:1px solid var(--divider-color,#d5dbe0);border-radius:8px;margin-bottom:12px;overflow-wrap:anywhere}.toolbar select{width:auto}.toggle{display:flex;align-items:center;gap:8px;margin-bottom:15px}.toggle input{width:auto}.device{background:#1c2026;border:1px solid #343943;border-radius:12px;padding:12px;max-width:380px;color:#c3edf9}
 .display{position:relative;aspect-ratio:4/3;background:#061221;border-radius:5px;overflow:hidden}.field{position:absolute;background:transparent;color:#b1e6f4;border-bottom:1px solid #237d99;text-align:left;padding:5px;border-radius:0;overflow:hidden}.field strong,.bar strong{display:block;font:600 19px 'IBM Plex Mono',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.field small,.bar small{font-size:12px;display:block}.field:hover,.bar button:hover{outline:2px solid #4bb7d5}
 .nav,.bar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;background:#262a31;padding:9px;border-radius:4px}.nav button{background:#353b45}.bar button{width:46%;min-height:58px;background:#09172a;color:#c3edf9;overflow:hidden}
 .empty{padding:30px;border:1px dashed var(--divider-color,#b6c0c5);border-radius:12px}.muted{color:var(--secondary-text-color,#697580)}

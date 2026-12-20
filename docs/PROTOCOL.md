@@ -23,3 +23,13 @@ References:
 - https://contributors.home-assistant.io/frontend/custom-ui/panel/
 
 Studio uses explicit custom display subscriptions so it does not depend on inferred default-schema /set topics. The native firmware config upload endpoint has not been validated; no implementation assumes a path or method. No third-party source code copied.
+
+## 0.2.0 read-only HTTP transport
+
+Community evidence for the physical panel's GET /config endpoint:
+https://gathering.tweakers.net/forum/list_messages/2201036/4 (2023-12-23).
+HA reads that fixed endpoint only on explicit RFC1918 IPv4 addresses, port 80,
+with redirects disabled, 8-second timeout and 512 KiB response limit.
+The returned JSON is validated and passed only to an authenticated admin
+browser. It is not persisted or logged. Firmware 3.1.7 endpoint compatibility
+has not yet been confirmed against the real panel; JSON import remains available.

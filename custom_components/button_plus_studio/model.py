@@ -70,3 +70,14 @@ def matching_action(profile, button, event):
 
 def display_payload(state):
     return "—" if state is None or state in ("unknown", "unavailable") else str(state)[:120]
+
+def parse_display_state(topic, payload):
+    """Read only display-value feedback; never treat it as an action."""
+    parts = topic.split("/")
+    if (len(parts) != 6 or parts[0] != "buttonplus" or parts[2] != "displayitem"
+        or parts[4:] != ["value", "state"] or not _DEVICE.fullmatch(parts[1])
+        or not parts[3].isascii() or not parts[3].isdigit() or len(parts[3]) > 4):
+        return None
+    if not isinstance(payload, str):
+        return None
+    return parts[1], parts[3], payload[:120]
