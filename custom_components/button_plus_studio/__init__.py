@@ -11,6 +11,10 @@ from homeassistant.components import mqtt, frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers import device_registry as dr
+from .discovery import discover_devices
+from .device import config_url
+from .model import device_id
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .device import read_config, apply_layout
 from homeassistant.helpers.event import async_track_state_change_event
@@ -24,6 +28,7 @@ class Runtime:
         self.hass = hass
         self.store = Store(hass, 1, DOMAIN)
         self.profiles = {}
+        self.known_addresses = {}
         self.events = deque(maxlen=150)
         self.unsub = []
         self.display_values = {}
@@ -34,6 +39,13 @@ class Runtime:
 
     async def start(self):
         saved = await self.store.async_load() or {}
+        for identifier,address in saved.get("known_addresses", {}).items():
+            try:
+                device_id(identifier)
+                config_url(address)
+                self.known_addresses[identifier] = address
+            except ValueError:
+                continue
         for raw in saved.get("profiles", []):
             try:
                 profile = validate_profile(raw)
@@ -43,6 +55,23 @@ class Runtime:
         self.unsub.append(await mqtt.async_subscribe(self.hass, "buttonplus/+/button/+/pushbutton", self.receive))
         self.unsub.append(await mqtt.async_subscribe(self.hass, "buttonplus/+/displayitem/+/value/state", self.receive_display))
         self.track()
+
+    def discovered(self):
+        observed = set(self.display_values) | {event["device"] for event in self.events} | set(self.profiles)
+        registry = dr.async_get(self.hass)
+        devices = [d for entry in self.hass.config_entries.async_entries("mqtt")
+                   for d in dr.async_entries_for_config_entry(registry, entry.entry_id)]
+        return discover_devices(observed, self.known_addresses, devices)
+
+    async def remember(self, identifier, address):
+        async with self.save_lock:
+            if self.known_addresses.get(identifier) == address:
+                return
+            addresses = {**self.known_addresses, identifier:address}
+            if len(addresses) > 64:
+                addresses.pop(next(iter(addresses)))
+            await self.store.async_save({"profiles":list(self.profiles.values()), "known_addresses":addresses})
+            self.known_addresses = addresses
 
     @callback
     def receive(self, message):
@@ -125,6 +154,7 @@ async def async_setup(hass, config):
     ws.async_register_command(hass, get_state)
     ws.async_register_command(hass, save_profile)
     ws.async_register_command(hass, get_device_config)
+    ws.async_register_command(hass, get_discovered)
     ws.async_register_command(hass, write_device_layout)
     return True
 
@@ -151,7 +181,7 @@ def get_state(hass, connection, msg):
     if not runtime:
         connection.send_error(msg["id"], "not_loaded", "Integration is not loaded")
         return
-    connection.send_result(msg["id"], {"profiles":list(runtime.profiles.values()), "events":list(runtime.events), "display_values":runtime.display_values})
+    connection.send_result(msg["id"], {"profiles":list(runtime.profiles.values()), "events":list(runtime.events), "display_values":runtime.display_values, "observed_ids":sorted(set(runtime.display_values)|{e["device"] for e in runtime.events}|set(runtime.profiles))})
 
 @ws.websocket_command({vol.Required("type"): DOMAIN + "/save", vol.Required("profile"): dict})
 @ws.require_admin
@@ -165,7 +195,7 @@ async def save_profile(hass, connection, msg):
         profile = validate_profile(msg["profile"])
         async with runtime.save_lock:
             profiles = {**runtime.profiles, profile["device_id"]:profile}
-            await runtime.store.async_save({"profiles":list(profiles.values())})
+            await runtime.store.async_save({"profiles":list(profiles.values()), "known_addresses":runtime.known_addresses})
             runtime.profiles = profiles
             runtime.track()
     except (ValueError, TypeError, AttributeError) as err:
@@ -189,6 +219,10 @@ async def get_device_config(hass, connection, msg):
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
+    try:
+        await hass.data[DOMAIN].remember(config["core"].get("deviceid") or config["info"].get("id"), msg["address"].strip())
+    except Exception:
+        _LOGGER.warning("Button+ Studio could not remember device address")
     connection.send_result(msg["id"], config)
 
 @ws.websocket_command({vol.Required("type"): DOMAIN + "/write_layout",
@@ -215,3 +249,13 @@ async def write_device_layout(hass, connection, msg):
             connection.send_error(msg["id"], "invalid_layout", str(err))
             return
     connection.send_result(msg["id"], result)
+
+@ws.websocket_command({vol.Required("type"): DOMAIN + "/discover"})
+@ws.require_admin
+@callback
+def get_discovered(hass, connection, msg):
+    runtime = hass.data.get(DOMAIN)
+    if not runtime:
+        connection.send_error(msg["id"], "not_loaded", "Integration is not loaded")
+        return
+    connection.send_result(msg["id"], runtime.discovered())

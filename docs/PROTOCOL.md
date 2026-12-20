@@ -64,3 +64,7 @@ The Homey project's app.js independently corroborates the event numbers.
 No firmware LEDs are written until Apply layout; no state publications until
 the corresponding enabled runtime profile is saved. Actual V1 LED rendering
 has not yet been verified. See https://button.plus/support/docs/96.
+
+## 0.5.0 passive discovery and icons
+
+Observed MQTT IDs and HA MQTT device registry entries can suggest a panel. Only a previously successful read or a matching registry RFC1918 IPv4 configuration URL supplies an address. No network scan, automatic device read or write occurs. Templates only add draft layout and no actions. Lightweight SVG icons use the existing button svg field; actual V1 rendering and memory cost require hardware testing.
