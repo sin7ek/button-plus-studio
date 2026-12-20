@@ -12,7 +12,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from .device import read_config
+from .device import read_config, apply_layout
 from homeassistant.helpers.event import async_track_state_change_event
 from .const import DOMAIN, PANEL, VERSION
 from .model import parse_event, validate_profile, matching_action, display_topic, display_payload, parse_display_state
@@ -28,6 +28,7 @@ class Runtime:
         self.unsub = []
         self.display_values = {}
         self.save_lock = asyncio.Lock()
+        self.write_lock = asyncio.Lock()
         self.untrack = None
         self.last = {}
 
@@ -116,6 +117,7 @@ async def async_setup(hass, config):
     ws.async_register_command(hass, get_state)
     ws.async_register_command(hass, save_profile)
     ws.async_register_command(hass, get_device_config)
+    ws.async_register_command(hass, write_device_layout)
     return True
 
 async def async_setup_entry(hass, entry):
@@ -180,3 +182,28 @@ async def get_device_config(hass, connection, msg):
         connection.send_error(msg["id"], "invalid_config", str(err))
         return
     connection.send_result(msg["id"], config)
+
+@ws.websocket_command({vol.Required("type"): DOMAIN + "/write_layout",
+                       vol.Required("address"): str, vol.Required("device_id"): str,
+                       vol.Required("baseline"): dict, vol.Required("draft"): dict})
+@ws.require_admin
+@ws.async_response
+async def write_device_layout(hass, connection, msg):
+    runtime = hass.data.get(DOMAIN)
+    if not runtime:
+        connection.send_error(msg["id"], "not_loaded", "Integration is not loaded")
+        return
+    if runtime.write_lock.locked():
+        connection.send_error(msg["id"], "busy", "Another layout write is running")
+        return
+    async with runtime.write_lock:
+        try:
+            result = await apply_layout(async_get_clientsession(hass), msg["address"],
+                                        msg["device_id"], msg["baseline"], msg["draft"])
+        except (aiohttp.ClientError, TimeoutError):
+            connection.send_error(msg["id"], "device_unreachable", "Preflight could not read device; no write sent")
+            return
+        except ValueError as err:
+            connection.send_error(msg["id"], "invalid_layout", str(err))
+            return
+    connection.send_result(msg["id"], result)

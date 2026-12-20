@@ -1,6 +1,6 @@
 # Button+ Studio
 
-Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.2.0 is a development preview, not a production-ready HACS release.
+Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.3.0 is a development preview, not a production-ready HACS release.
 
 ## What is implemented
 
@@ -8,7 +8,8 @@ Experimental configuration and runtime layer for Button+ wall panels in Home Ass
 - Admin-only sidebar panel.
 - Import the manufacturer's JSON into browser memory, edit button labels/display fields/pages, export the draft.
 - Visual layout preview with live existing MQTT display values, HA entity selectors, and discrete button action bindings.
-- Read-only local device import and original backup export; changed-section indicator and reset.
+- Local device import and original backup export; changed-section indicator and reset.
+- Explicit Apply layout for changed buttons/displayitems, with preflight conflict detection and readback verification.
 - Explicit navigation configuration for the two display buttons.
 - Runtime bindings stored through HA Storage (no firmware broker credentials).
 - HA state publication to Studio-owned MQTT topics, only when a profile is enabled.
@@ -21,16 +22,16 @@ Experimental configuration and runtime layer for Button+ wall panels in Home Ass
 2. Copy the entire `custom_components/button_plus_studio` directory to HA's `/config/custom_components/`.
 3. Restart HA. Ensure MQTT is already connected.
 4. Settings → Devices & services → Add integration → Button+ Studio. Open the new sidebar panel as administrator.
-5. Enter the local panel IPv4 address and click Read device, or import a Button+ JSON file. Download the original backup before editing. Make a separate draft, assign button and display bindings, and export the modified configuration. The editor only manipulates an in-memory copy; it does not persist or upload the firmware configuration.
-6. Review the JSON diff. Verify any credentials in the export are real and not placeholders from a shared/redacted copy. Apply through the manufacturer's existing UI manually, after backing up. Never upload the demo fixture to a real panel.
+5. Enter the local panel IPv4 address and click Read device, or import a Button+ JSON file. Download the original backup before editing. Make a separate draft, assign button and display bindings, and export the modified configuration. The editor manipulates an in-memory copy until you explicitly click Apply layout. JSON file imports remain export-only; read from the panel to establish a live baseline.
+6. Review the JSON diff. Verify any credentials in the export are real and not placeholders from a shared/redacted copy. For a config loaded directly from the panel, click Apply layout, confirm, and wait for readback verification. Alternatively apply through the manufacturer's existing UI manually, after backing up. Never upload the demo fixture to a real panel.
 7. Save runtime bindings while disabled. After checking configuration and ensuring previous automations won't duplicate actions, enable runtime and save again. Test one harmless light before connecting covers, heating, scripts, etc.
 
 A profile can be reopened without importing JSON to disable runtime actions and inspect its stored bindings. Reimport the device JSON to edit layout again. Device configuration and runtime bindings are deliberately separate.
 
 ## Safety and current limitations
 
-- Read-only local HTTP configuration import (GET /config); firmware 3.1.7 behavior still needs physical validation. No automatic upload or flashing.
-- Version 0.1.0 was reported running in HA by the initial tester. Version 0.2.0 has not yet been tested on physical hardware. Python tests cover pure protocol/validation only, JS syntax is checked separately.
+- Firmware 3.1.7 GET /config confirmed. Direct layout writes use POST /configsave, only changed buttons/displayitems, with no POST retries, 24 KiB payload cap and readback verification. Write compatibility awaits hardware test. No firmware flashing or automatic upload.
+- Version 0.1.0 was reported running in HA by the initial tester. Version 0.3.0 has not yet been tested on physical hardware. Python tests cover protocol/validation and mocked write transport; JS syntax is checked separately.
 - Hardware preview assumes the initial main display + three BAR layout. Other layouts are not yet validated. Fonts use local Manrope/IBM Plex Mono if present, with system fallback; no external font request.
 - Preview labels/positions are approximate; SVG icons, LED binding, drag-and-drop, live display rendering, diagnostics/heap budgets and discovery are future work.
 - Explicit events only. `shortpress` and `release` observed on firmware 3.1.7; other event names are candidates and must be confirmed. Avoid binding both click and shortpress to the same toggle. No arbitrary service payload or templating.
@@ -42,6 +43,7 @@ A profile can be reopened without importing JSON to disable runtime actions and 
 ## Development
 
 ```sh
+python -m pip install 'aiohttp>=3.9,<4'
 python -m unittest discover -s tests -v
 node --check custom_components/button_plus_studio/www/studio.js
 python -m compileall -q custom_components

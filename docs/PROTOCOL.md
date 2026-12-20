@@ -33,3 +33,23 @@ with redirects disabled, 8-second timeout and 512 KiB response limit.
 The returned JSON is validated and passed only to an authenticated admin
 browser. It is not persisted or logged. Firmware 3.1.7 endpoint compatibility
 has not yet been confirmed against the real panel; JSON import remains available.
+
+## 0.3.0 explicit layout writes
+
+The initial tester confirmed successful GET /config on V1 firmware 3.1.7.
+The current Homey project's `app.js` and `lib/HttpHelper.js` corroborate POST
+`/configsave` with application/json and independent sections (firmware 2+ uses
+buttons and displayitems). References:
+- https://github.com/AdyRock/com.ady.button_plus/blob/master/app.js
+- https://github.com/AdyRock/com.ady.button_plus/blob/master/lib/HttpHelper.js
+
+Studio independently implements this protocol. On Apply layout, it re-reads
+the device, checks identity, firmware 3.x, and the original editable sections
+against the live device. It sends only changed button/displayitem sections,
+never core, broker, Wi-Fi or sensor settings. A conservative 24 KiB payload
+limit applies. A single POST is followed by bounded GET readback attempts;
+a missing acknowledgement or timeout never triggers a repeated POST.
+Exact verification may fail if firmware normalizes fields. In that case the
+editor requires a new read rather than overwriting again. Inspect actual
+configuration and the backup before further changes. No HA runtime actions
+are automatically enabled or saved by Apply layout.

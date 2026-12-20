@@ -26,3 +26,74 @@ class DeviceTests(unittest.TestCase):
         for body in (b"<html>", b"[]", b"{}", b" "*(MAX_CONFIG_BYTES+1), b'{"core":{},"info":{},"buttons":[],"displayitems":[],"brokers":[]}'):
             with self.assertRaises(ValueError):
                 decode_config(body)
+
+from copy import deepcopy
+from unittest.mock import AsyncMock, MagicMock, patch
+from studio_test.device import layout_sections, prepare_layout_write, apply_layout
+
+class WriteTests(unittest.TestCase):
+    def setUp(self):
+        self.current=json.loads((root/"examples/demo-config.json").read_text())
+        self.base=deepcopy(layout_sections(self.current))
+        self.draft=deepcopy(self.base)
+        self.draft["buttons"][0]["toplabel"]="New label"
+    def test_only_changed_section(self):
+        delta=prepare_layout_write(self.current,"btn_demo",self.base,self.draft)
+        self.assertEqual(delta,{"buttons":self.draft["buttons"]})
+        self.assertNotIn("brokers",delta)
+    def test_stale_and_wrong_panel(self):
+        with self.assertRaises(ValueError):
+            prepare_layout_write(self.current,"btn_wrong",self.base,self.draft)
+        self.current["buttons"][0]["label"]="external change"
+        with self.assertRaises(ValueError):
+            prepare_layout_write(self.current,"btn_demo",self.base,self.draft)
+    def test_protected_fields_rejected(self):
+        self.draft["brokers"]=[]
+        with self.assertRaises(ValueError):
+            prepare_layout_write(self.current,"btn_demo",self.base,self.draft)
+    def test_bad_ids_rejected(self):
+        self.draft["buttons"].append(deepcopy(self.draft["buttons"][0]))
+        with self.assertRaises(ValueError):
+            prepare_layout_write(self.current,"btn_demo",self.base,self.draft)
+    def test_no_changes(self):
+        self.assertEqual(prepare_layout_write(self.current,"btn_demo",self.base,self.base),{})
+
+class TransportTests(unittest.IsolatedAsyncioTestCase):
+    async def test_post_once_then_readback(self):
+        import aiohttp
+        current=json.loads((root/"examples/demo-config.json").read_text())
+        base=deepcopy(layout_sections(current))
+        draft=deepcopy(base)
+        draft["buttons"][0]["toplabel"]="Changed"
+        latest=deepcopy(current)
+        latest["buttons"]=draft["buttons"]
+        session=MagicMock()
+        response=MagicMock(status=200)
+        session.post.return_value.__aenter__=AsyncMock(return_value=response)
+        session.post.return_value.__aexit__=AsyncMock(return_value=False)
+        with patch("studio_test.device.read_config",new=AsyncMock(side_effect=[current,latest])), patch("asyncio.sleep",new=AsyncMock()):
+            result=await apply_layout(session,"192.168.1.50","btn_demo",base,draft)
+        self.assertTrue(result["verified"])
+        session.post.assert_called_once()
+        self.assertEqual(session.post.call_args.args[0],"http://192.168.1.50/configsave")
+        self.assertEqual(json.loads(session.post.call_args.kwargs["data"]),{"buttons":draft["buttons"]})
+        self.assertFalse(session.post.call_args.kwargs["allow_redirects"])
+    async def test_post_timeout_not_retried(self):
+        current=json.loads((root/"examples/demo-config.json").read_text())
+        base=deepcopy(layout_sections(current));draft=deepcopy(base)
+        draft["buttons"][0]["label"]="Changed"
+        session=MagicMock()
+        session.post.side_effect=TimeoutError()
+        with patch("studio_test.device.read_config",new=AsyncMock(return_value=current)), patch("asyncio.sleep",new=AsyncMock()):
+            result=await apply_layout(session,"192.168.1.50","btn_demo",base,draft)
+        self.assertFalse(result["verified"])
+        session.post.assert_called_once()
+    async def test_conflict_never_posts(self):
+        current=json.loads((root/"examples/demo-config.json").read_text())
+        base=deepcopy(layout_sections(current));draft=deepcopy(base)
+        current["buttons"][0]["toplabel"]="External"
+        session=MagicMock()
+        with patch("studio_test.device.read_config",new=AsyncMock(return_value=current)):
+            with self.assertRaises(ValueError):
+                await apply_layout(session,"192.168.1.50","btn_demo",base,draft)
+        session.post.assert_not_called()
