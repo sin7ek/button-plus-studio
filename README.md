@@ -1,6 +1,6 @@
 # Button+ Studio
 
-Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.9.0 is a development preview, not a production-ready HACS release.
+Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.9.1 is a development preview, not a production-ready HACS release.
 
 ## What is implemented
 
@@ -103,3 +103,6 @@ In **Media source detection**, choose the Music Assistant player as primary (if 
 - For a display field or dynamic label, select either detector player, choose raw format and enter `studio_media_provider`, `studio_media_source` (short stable ID), or `studio_media_quality`. These are Studio-only attributes, not actual HA state attributes. Dynamic icons may also match the provider ID. Display fields still require the regular Apply layout step if a new custom topic is added.
 - Queue details are reduced to bounded provider/quality information in RAM. Full media URLs, queue responses and provider instance IDs are not logged or persisted by this detector. The detector does not change action bindings, volume target, or firmware.
 - Color presets match the existing Studio palette. Unknown sources use grey; the exact origin of MA library tracks is unavailable without current stream details. Physical tests of the new detection path are pending.
+
+### 0.9.1 restore an exported draft
+After an external configuration change or accidental overwrite, preserve the exported draft file. In Studio, Read device to establish a fresh baseline, download Original backup, then select Restore draft and choose the saved JSON. Only buttons and displayitems from the draft are staged for review. The draft must belong to the same device and use existing brokers. Current core, brokers, sensors and HA runtime profile are preserved. Apply layout uses the normal stale-config check and readback verification. Restore draft never sends a write itself. Do not use ordinary Import JSON for this recovery path; it is export-only.
