@@ -43,3 +43,18 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(model.display_payload("1704"),"1704")
 
 if __name__=="__main__":unittest.main()
+
+class LEDTests(unittest.TestCase):
+    def test_led_profile_and_legacy_migration(self):
+        old=model.validate_profile({"device_id":"test"})
+        self.assertEqual(old["leds"],[])
+        raw={"device_id":"test","enabled":True,"leds":[{"button":"3-1","side":"front","entity":"light.living","active":"on","on":"#00ff00","off":"#000000"}]}
+        rule=model.validate_profile(raw)["leds"][0]
+        self.assertEqual(model.led_topic("test","3-1","front"),"buttonplus/studio/test/led/3-1/front")
+        self.assertEqual(model.led_payload(rule,"on"),"#00FF00")
+        self.assertEqual(model.led_payload(rule,"off"),"#000000")
+        self.assertEqual(model.led_payload(rule,"unavailable"),"#000000")
+        with self.assertRaises(ValueError):
+            model.validate_profile({**raw,"leds":raw["leds"]*2})
+        with self.assertRaises(ValueError):
+            model.validate_profile({**raw,"leds":[{**raw["leds"][0],"on":"red"}]})

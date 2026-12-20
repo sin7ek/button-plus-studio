@@ -15,7 +15,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .device import read_config, apply_layout
 from homeassistant.helpers.event import async_track_state_change_event
 from .const import DOMAIN, PANEL, VERSION
-from .model import parse_event, validate_profile, matching_action, display_topic, display_payload, parse_display_state
+from .model import parse_event, validate_profile, matching_action, display_topic, display_payload, parse_display_state, led_topic, led_payload
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -79,7 +79,7 @@ class Runtime:
         if self.untrack:
             self.untrack()
             self.untrack = None
-        entities = {b["entity"] for p in self.profiles.values() if p["enabled"] for b in p["displays"]}
+        entities = {b["entity"] for p in self.profiles.values() if p["enabled"] for b in p["displays"] + p["leds"]}
         self.last.clear()
         if entities:
             self.untrack = async_track_state_change_event(self.hass, entities, self.changed)
@@ -104,6 +104,14 @@ class Runtime:
                 if self.last.get(topic) != payload:
                     self.last[topic] = payload
                     self.hass.async_create_task(mqtt.async_publish(self.hass, topic, payload, qos=0, retain=True))
+            for binding in profile["leds"]:
+                if binding["entity"] != entity:
+                    continue
+                topic = led_topic(profile["device_id"], binding["button"], binding["side"])
+                color = led_payload(binding, state.state if state else None)
+                if self.last.get(topic) != color:
+                    self.last[topic] = color
+                    self.hass.async_create_task(mqtt.async_publish(self.hass, topic, color, qos=0, retain=True))
 
     def stop(self):
         for unsub in self.unsub:

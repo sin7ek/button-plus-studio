@@ -55,9 +55,22 @@ def validate_profile(raw):
             raise ValueError("Invalid or duplicate display binding")
         seen.add(i)
         displays.append({"id":i, "entity":entity})
-    if len(bindings) > 128 or len(displays) > 64:
+    leds = []
+    seen = set()
+    for item in raw.get("leds", []):
+        button, side, entity = item.get("button"), item.get("side"), item.get("entity")
+        active, on, off = item.get("active"), item.get("on"), item.get("off")
+        if (not isinstance(button, str) or not _BUTTON.fullmatch(button)
+            or side not in ("front", "wall") or not isinstance(entity, str)
+            or not _ENTITY.fullmatch(entity) or not isinstance(active, str)
+            or not 1 <= len(active) <= 120 or (button, side) in seen
+            or not all(isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in (on, off))):
+            raise ValueError("Invalid or duplicate LED binding")
+        seen.add((button, side))
+        leds.append(dict(button=button, side=side, entity=entity, active=active, on=on.upper(), off=off.upper()))
+    if len(bindings) > 128 or len(displays) > 64 or len(leds) > 128:
         raise ValueError("Profile exceeds Studio limits")
-    return {"device_id":d, "enabled":raw.get("enabled") is True, "bindings":bindings, "displays":displays}
+    return {"device_id":d, "enabled":raw.get("enabled") is True, "bindings":bindings, "displays":displays, "leds":leds}
 
 def display_topic(device, item):
     # Explicit custom topic added by the generated firmware configuration.
@@ -81,3 +94,11 @@ def parse_display_state(topic, payload):
     if not isinstance(payload, str):
         return None
     return parts[1], parts[3], payload[:120]
+
+def led_topic(device, button, side):
+    if not _BUTTON.fullmatch(button) or side not in ("front", "wall"):
+        raise ValueError("Invalid LED address")
+    return f"buttonplus/studio/{device_id(device)}/led/{button}/{side}"
+
+def led_payload(binding, state):
+    return binding["on"] if state == binding["active"] and state not in ("unknown", "unavailable") else binding["off"]

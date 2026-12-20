@@ -53,3 +53,14 @@ Exact verification may fail if firmware normalizes fields. In that case the
 editor requires a new read rather than overwriting again. Inspect actual
 configuration and the backup before further changes. No HA runtime actions
 are automatically enabled or saved by Apply layout.
+
+## 0.4.0 RGB indicators
+
+Firmware event types 28 (front) and 29 (wall) accept RGB color payloads.
+Studio creates explicit custom topics under buttonplus/studio/<device>/led/<button>/<side>.
+The HA runtime sends #RRGGBB retained messages according to an entity's exact
+active state, choosing the other color for all other and unavailable states.
+The Homey project's app.js independently corroborates the event numbers.
+No firmware LEDs are written until Apply layout; no state publications until
+the corresponding enabled runtime profile is saved. Actual V1 LED rendering
+has not yet been verified. See https://button.plus/support/docs/96.

@@ -1,6 +1,6 @@
 # Button+ Studio
 
-Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.3.0 is a development preview, not a production-ready HACS release.
+Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.4.0 is a development preview, not a production-ready HACS release.
 
 ## What is implemented
 
@@ -10,6 +10,7 @@ Experimental configuration and runtime layer for Button+ wall panels in Home Ass
 - Visual layout preview with live existing MQTT display values, HA entity selectors, and discrete button action bindings.
 - Local device import and original backup export; changed-section indicator and reset.
 - Explicit Apply layout for changed buttons/displayitems, with preflight conflict detection and readback verification.
+- Drag and horizontally resize display fields, duplicate/delete pages (layout only), and configure front/wall RGB feedback from an HA entity state.
 - Explicit navigation configuration for the two display buttons.
 - Runtime bindings stored through HA Storage (no firmware broker credentials).
 - HA state publication to Studio-owned MQTT topics, only when a profile is enabled.
@@ -30,10 +31,10 @@ A profile can be reopened without importing JSON to disable runtime actions and 
 
 ## Safety and current limitations
 
-- Firmware 3.1.7 GET /config confirmed. Direct layout writes use POST /configsave, only changed buttons/displayitems, with no POST retries, 24 KiB payload cap and readback verification. Write compatibility awaits hardware test. No firmware flashing or automatic upload.
+- Firmware 3.1.7 GET /config confirmed. Direct layout writes use POST /configsave, only changed buttons/displayitems, with no POST retries, 24 KiB payload cap and readback verification. A single physical label change was verified by the initial tester. Other changes need testing. No firmware flashing or automatic upload.
 - Version 0.1.0 was reported running in HA by the initial tester. Version 0.3.0 has not yet been tested on physical hardware. Python tests cover protocol/validation and mocked write transport; JS syntax is checked separately.
 - Hardware preview assumes the initial main display + three BAR layout. Other layouts are not yet validated. Fonts use local Manrope/IBM Plex Mono if present, with system fallback; no external font request.
-- Preview labels/positions are approximate; SVG icons, LED binding, drag-and-drop, live display rendering, diagnostics/heap budgets and discovery are future work.
+- Preview labels/positions are approximate; SVG icons, diagnostics/heap budgets and discovery are future work. Drag/resize is approximate and LED rules are not yet hardware-validated.
 - Explicit events only. `shortpress` and `release` observed on firmware 3.1.7; other event names are candidates and must be confirmed. Avoid binding both click and shortpress to the same toggle. No arbitrary service payload or templating.
 - MQTT QoS 0 as observed. The monitor polls HA every 2 seconds and logs a maximum of 150 button events. No state-event flood.
 - Retained state values are published only under Studio-owned topics. They remain at the broker after disabling; no new publication happens while disabled. No retained button commands are executed.
@@ -46,9 +47,13 @@ A profile can be reopened without importing JSON to disable runtime actions and 
 python -m pip install 'aiohttp>=3.9,<4'
 python -m unittest discover -s tests -v
 node --check custom_components/button_plus_studio/www/studio.js
+node tests/test_editor.cjs
 python -m compileall -q custom_components
 ```
 
 See [project status](PROJECT_STATUS.md) and [protocol notes](docs/PROTOCOL.md).
 
 **Privacy:** Imported device JSON may contain broker credentials. It stays in the administrator browser's memory and is included in local exports; do not share these files. Runtime bindings alone are stored in HA.
+
+### RGB status rules
+Select a BAR button, choose front or wall LED, select an HA entity, enter its active state (e.g. on or playing) and choose active/other colors. Set LED rule adds a firmware MQTT subscription in the draft. Apply layout, then explicitly enable and Save runtime. The rule only publishes on entity changes; retained LED values can remain at the broker after disabling. Page duplication copies visual layout but no button commands or Studio bindings.
