@@ -68,3 +68,7 @@ has not yet been verified. See https://button.plus/support/docs/96.
 ## 0.5.0 passive discovery and icons
 
 Observed MQTT IDs and HA MQTT device registry entries can suggest a panel. Only a previously successful read or a matching registry RFC1918 IPv4 configuration URL supplies an address. No network scan, automatic device read or write occurs. Templates only add draft layout and no actions. Lightweight SVG icons use the existing button svg field; actual V1 rendering and memory cost require hardware testing.
+
+## 0.6.0 native LED and main color
+
+V1 firmware 3.1.7 manual test confirmed wall LED: buttonplus/<device>/button/<button>/led/wall/{on,brightness,rgb}/set, with on, 100, #00FF00 respectively. Front uses the analogous documented community topic pattern; physical front test pending. See https://gathering.tweakers.net/forum/list_messages/2201036/15. Studio sends all three sequentially for each new desired value, retained for runtime and non-retained for test. Legacy custom subscriptions remain supported. Global main color is a 24-bit integer in core.color; on explicit color edits only, the server copies freshly read core, changes color and verifies exact readback. Other core changes cannot be submitted by the editor.

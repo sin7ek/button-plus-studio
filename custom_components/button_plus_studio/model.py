@@ -60,14 +60,17 @@ def validate_profile(raw):
     for item in raw.get("leds", []):
         button, side, entity = item.get("button"), item.get("side"), item.get("entity")
         active, on, off = item.get("active"), item.get("on"), item.get("off")
+        transport = item.get("transport", "custom")
+        brightness = item.get("brightness", 20)
         if (not isinstance(button, str) or not _BUTTON.fullmatch(button)
             or side not in ("front", "wall") or not isinstance(entity, str)
             or not _ENTITY.fullmatch(entity) or not isinstance(active, str)
             or not 1 <= len(active) <= 120 or (button, side) in seen
+            or transport not in ("native", "custom") or type(brightness) is not int or not 0 <= brightness <= 100
             or not all(isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c) for c in (on, off))):
             raise ValueError("Invalid or duplicate LED binding")
         seen.add((button, side))
-        leds.append(dict(button=button, side=side, entity=entity, active=active, on=on.upper(), off=off.upper()))
+        leds.append(dict(button=button, side=side, entity=entity, active=active, on=on.upper(), off=off.upper(), transport=transport, brightness=brightness))
     if len(bindings) > 128 or len(displays) > 64 or len(leds) > 128:
         raise ValueError("Profile exceeds Studio limits")
     return {"device_id":d, "enabled":raw.get("enabled") is True, "bindings":bindings, "displays":displays, "leds":leds}
@@ -113,3 +116,17 @@ def led_topic(device, button, side):
 
 def led_payload(binding, state):
     return binding["on"] if state == binding["active"] and state not in ("unknown", "unavailable") else binding["off"]
+
+def led_messages(device, binding, color):
+    """Native 3.x LED initialization in the order confirmed on V1.
+
+    Older profiles keep their explicitly configured custom topic until migrated.
+    """
+    button, side = binding["button"], binding["side"]
+    custom = led_topic(device, button, side)
+    if binding.get("transport", "custom") == "custom":
+        return [(custom, color)]
+    base = f"buttonplus/{device_id(device)}/button/{button}/led/{side}"
+    return [(base + "/on/set", "on"),
+            (base + "/brightness/set", str(binding["brightness"])),
+            (base + "/rgb/set", color)]

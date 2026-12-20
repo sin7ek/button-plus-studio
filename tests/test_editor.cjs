@@ -21,7 +21,9 @@ assert.equal(studio.config.buttons.find(x=>x.buttonid==="3-2").topics.length,0);
 assert.equal(new Set(studio.config.displayitems.map(i=>i.displayitemid)).size,studio.config.displayitems.length);
 studio.setLedRule(studio.button(3),"front","light.demo","on","#00ff00","#000000");
 assert.equal(studio.profile.leds.length,1);
-assert.ok(studio.button(3).topics.some(t=>t.eventtype===28&&t.payload===""));
+assert.equal(studio.profile.leds[0].transport,"native");
+assert.equal(studio.profile.leds[0].brightness,20);
+assert.ok(!studio.button(3).topics.some(t=>t.eventtype===28));
 assert.equal(studio.ledColor(studio.button(3),"front"),"#000000");
 studio._hass={states:{"light.demo":{state:"on"}}};
 assert.equal(studio.ledColor(studio.button(3),"front"),"#00ff00");
@@ -46,3 +48,17 @@ assert.equal(studio.config.buttons.find(x=>x.buttonid==="3-2").toplabel,"Chargin
 assert.equal(studio.profile.bindings.length,0);
 assert.equal(studio.profile.displays.length,0);
 console.log("Search, icons and template tests passed");
+
+studio.button(3).topics.push({eventtype:29,topic:"buttonplus/studio/btn_demo/led/3-2/wall",payload:""});
+studio.setLedRule(studio.button(3),"wall","light.demo","on","#00ff00","#000000",12);
+assert.equal(studio.profile.leds[0].brightness,12);
+assert.equal(studio.button(3).topics.length,0);
+studio.config.info.firmware="2.0";
+studio.setLedRule(studio.button(3),"front","light.demo","on","#00ff00","#000000");
+assert.equal(studio.profile.leds[1].transport,"custom");
+assert.ok(studio.button(3).topics.some(t=>t.eventtype===28&&t.payload===""));
+studio.original=normalize(studio.config);
+studio.config.core.color=0xff0000;
+assert.ok(studio.layoutChanged);
+assert.equal(studio.changeSummary,"core");
+console.log("Native LED, legacy migration and main-color draft tests passed");

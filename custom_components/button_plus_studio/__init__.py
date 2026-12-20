@@ -19,7 +19,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .device import read_config, apply_layout
 from homeassistant.helpers.event import async_track_state_change_event
 from .const import DOMAIN, PANEL, VERSION
-from .model import parse_event, validate_profile, matching_action, action_status, display_topic, display_payload, parse_display_state, led_topic, led_payload
+from .model import parse_event, validate_profile, matching_action, action_status, display_topic, display_payload, parse_display_state, led_topic, led_payload, led_messages
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,6 +36,8 @@ class Runtime:
         self.write_lock = asyncio.Lock()
         self.untrack = None
         self.last = {}
+        self.led_lock = asyncio.Lock()
+        self.generation = 0
 
     async def start(self):
         saved = await self.store.async_load() or {}
@@ -124,6 +126,7 @@ class Runtime:
             self.untrack()
             self.untrack = None
         entities = {b["entity"] for p in self.profiles.values() if p["enabled"] for b in p["displays"] + p["leds"]}
+        self.generation += 1
         self.last.clear()
         if entities:
             self.untrack = async_track_state_change_event(self.hass, entities, self.changed)
@@ -153,11 +156,27 @@ class Runtime:
                     continue
                 topic = led_topic(profile["device_id"], binding["button"], binding["side"])
                 color = led_payload(binding, state.state if state else None)
-                if self.last.get(topic) != color:
-                    self.last[topic] = color
-                    self.hass.async_create_task(mqtt.async_publish(self.hass, topic, color, qos=0, retain=True))
+                desired = (color, binding["transport"], binding["brightness"])
+                if self.last.get(topic) != desired:
+                    self.last[topic] = desired
+                    self.hass.async_create_task(self.sync_led(profile["device_id"], binding, topic, desired, self.generation))
+
+    async def sync_led(self, identifier, binding, key, desired, generation):
+        async with self.led_lock:
+            if generation != self.generation or self.last.get(key) != desired:
+                return
+            try:
+                for topic, payload in led_messages(identifier, binding, desired[0]):
+                    if generation != self.generation or self.last.get(key) != desired:
+                        return
+                    await mqtt.async_publish(self.hass, topic, payload, qos=0, retain=True)
+            except Exception:
+                if generation == self.generation and self.last.get(key) == desired:
+                    self.last.pop(key, None)
+                _LOGGER.exception("Button+ Studio LED publish failed")
 
     def stop(self):
+        self.generation += 1
         for unsub in self.unsub:
             unsub()
         self.unsub.clear()
@@ -295,7 +314,9 @@ async def test_action(hass, connection, msg):
 
 @ws.websocket_command({vol.Required("type"): DOMAIN + "/test_led",
                        vol.Required("device_id"): str, vol.Required("button"): str,
-                       vol.Required("side"): str, vol.Required("color"): str})
+                       vol.Required("side"): str, vol.Required("color"): str,
+                       vol.Optional("transport", default="custom"): str,
+                       vol.Optional("brightness", default=20): int})
 @ws.require_admin
 @ws.async_response
 async def test_led(hass, connection, msg):
@@ -303,10 +324,12 @@ async def test_led(hass, connection, msg):
         connection.send_error(msg["id"], "not_loaded", "Integration is not loaded")
         return
     try:
-        binding = validate_profile({"device_id":msg["device_id"], "leds":[{"button":msg["button"], "side":msg["side"], "entity":"light.test", "active":"on", "on":msg["color"], "off":"#000000"}]})["leds"][0]
-        topic = led_topic(msg["device_id"], binding["button"], binding["side"])
-        await mqtt.async_publish(hass, topic, binding["on"], qos=0, retain=False)
+        binding = validate_profile({"device_id":msg["device_id"], "leds":[{"button":msg["button"], "side":msg["side"], "entity":"light.test", "active":"on", "on":msg["color"], "off":"#000000", "transport":msg["transport"], "brightness":msg["brightness"]}]})["leds"][0]
+        messages = led_messages(msg["device_id"], binding, binding["on"])
+        async with hass.data[DOMAIN].led_lock:
+            for topic, payload in messages:
+                await mqtt.async_publish(hass, topic, payload, qos=0, retain=False)
     except Exception as err:
         connection.send_error(msg["id"], "led_test_failed", str(err)[:160])
         return
-    connection.send_result(msg["id"], {"topic":topic, "message":"MQTT publish completed; physical LED response not verified"})
+    connection.send_result(msg["id"], {"topic":messages[-1][0], "message":f"{len(messages)} MQTT messages published; physical LED response not verified"})

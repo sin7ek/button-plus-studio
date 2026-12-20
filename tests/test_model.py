@@ -66,3 +66,16 @@ class LEDTests(unittest.TestCase):
             model.validate_profile({**raw,"leds":raw["leds"]*2})
         with self.assertRaises(ValueError):
             model.validate_profile({**raw,"leds":[{**raw["leds"][0],"on":"red"}]})
+
+    def test_native_rgb_commands(self):
+        for side in ("front","wall"):
+            raw={"device_id":"test","leds":[{"button":"7-1","side":side,"entity":"light.living","active":"on","on":"#00ff00","off":"#000000","transport":"native","brightness":12}]}
+            b=model.validate_profile(raw)["leds"][0]
+            prefix=f"buttonplus/test/button/7-1/led/{side}"
+            self.assertEqual(model.led_messages("test",b,model.led_payload(b,"on")),[(prefix+"/on/set","on"),(prefix+"/brightness/set","12"),(prefix+"/rgb/set","#00FF00")])
+            for bad in (-1,101,True,12.5,"20"):
+                with self.assertRaises(ValueError):
+                    model.validate_profile({"device_id":"test","leds":[{**raw["leds"][0],"brightness":bad}]})
+        old=model.validate_profile({"device_id":"test","leds":[{k:v for k,v in raw["leds"][0].items() if k not in ("transport","brightness")}]})["leds"][0]
+        self.assertEqual(old["transport"],"custom")
+        self.assertEqual(model.led_messages("test",old,"#00FF00"),[("buttonplus/studio/test/led/7-1/wall","#00FF00")])

@@ -1,6 +1,6 @@
 # Button+ Studio
 
-Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.5.1 is a development preview, not a production-ready HACS release.
+Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.6.0 is a development preview, not a production-ready HACS release.
 
 ## What is implemented
 
@@ -34,13 +34,13 @@ A profile can be reopened without importing JSON to disable runtime actions and 
 
 ## Safety and current limitations
 
-- Firmware 3.1.7 GET /config confirmed. Direct layout writes use POST /configsave, only changed buttons/displayitems, with no POST retries, 24 KiB payload cap and readback verification. A single physical label change was verified by the initial tester. Other changes need testing. No firmware flashing or automatic upload.
+- Firmware 3.1.7 GET /config confirmed. Direct layout writes use POST /configsave, only changed buttons/displayitems or an explicitly edited global main color, with no POST retries, 24 KiB payload cap and readback verification. A single physical label change was verified by the initial tester. Other changes need testing. No firmware flashing or automatic upload.
 - Version 0.1.0 was reported running in HA by the initial tester. A physical label change was confirmed in 0.3.0; 0.4.0 and 0.5.0 have not yet been validated on physical hardware or a real HA frontend. Python tests cover protocol/validation and mocked write transport; JS syntax is checked separately.
 - Hardware preview assumes the initial main display + three BAR layout. Other layouts are not yet validated. Fonts use local Manrope/IBM Plex Mono if present, with system fallback; no external font request.
 - Preview labels/positions are approximate; SVG icons are limited to simple built-in shapes; actual firmware rendering is unverified. Diagnostics/heap budgets are future work. Drag/resize is approximate and LED rules are not yet hardware-validated.
 - Explicit events only. `shortpress` and `release` observed on firmware 3.1.7; other event names are candidates and must be confirmed. Avoid binding both click and shortpress to the same toggle. No arbitrary service payload or templating.
 - MQTT QoS 0 as observed. The monitor polls HA every 2 seconds and logs a maximum of 150 button events. No state-event flood.
-- Retained state values are published only under Studio-owned topics. They remain at the broker after disabling; no new publication happens while disabled. No retained button commands are executed.
+- Retained state values are published under Studio-owned topics and, for explicitly configured native RGB rules, standard LED command topics. They remain at the broker after disabling; no new publication happens while disabled. No retained button commands are executed.
 - Configuration draft is not stored by the backend. The user's own browser handles local export and upload.
 - This is a development preview; repository publication does not imply a stable or HACS-validated release.
 
@@ -68,3 +68,9 @@ Search by friendly name, entity ID or live state. Pick a result (up to 40 are di
 ### 0.5.1 troubleshooting
 
 Use Test action to invoke a selected allowed HA service once with confirmation, independently of the saved runtime. The MQTT monitor now shows whether a saved binding matched and whether its HA call completed. This is not confirmation of the physical light state. Use Test active color or Test other color after applying an LED rule to the panel; these send a single non-retained custom-topic message without enabling the runtime. Re-set existing LED rules and apply layout to replace the earlier boolean payload field with an empty string. Save the enabled runtime to resume state feedback. Physical response still requires validation.
+
+### 0.6.0 native LED control and main text color
+
+Firmware 3.x with default MQTT schema enabled uses native LED topics. Choose front or wall, two RGB colors and brightness (0–100; default 20). Test a color independently of runtime. Set LED rule and Save runtime with runtime enabled. On initial save/start and each changed color, Studio sends on, brightness and RGB in order; runtime messages are retained, test messages are not. Existing custom-topic LED bindings stay in legacy mode until Set LED rule is clicked again. If migrating removes an old Studio topic, Apply layout before saving runtime. Re-save runtime to reinitialize after a test or if the panel does not restore retained LED state after reboot. Avoid other automations writing the same LED topics. Wall LED native commands were physically confirmed manually on firmware 3.1.7; front LED and automated resync still need testing.
+
+Main text / label color edits the firmware-wide core.color value. The preview approximates the label color. Apply layout requires an explicit confirmation, stale-color check, fresh device core copy and readback verification. All other core fields are preserved. No individual label color topic is assumed. The color write is not yet physically validated.

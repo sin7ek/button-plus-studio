@@ -65,19 +65,28 @@ def prepare_layout_write(current, expected_id, baseline, draft):
         raise ValueError("Direct writes are currently limited to firmware 3.x")
     if not isinstance(baseline, dict) or not isinstance(draft, dict):
         raise ValueError("Missing layout baseline or draft")
+    color_edit = "core_color" in baseline or "core_color" in draft
+    keys = set(LAYOUT_SECTIONS) | ({"core_color"} if color_edit else set())
     for value in (baseline, draft):
-        if set(value) != set(LAYOUT_SECTIONS):
-            raise ValueError("Only buttons and displayitems may be edited")
+        if set(value) != keys:
+            raise ValueError("Only buttons, displayitems and explicit main color may be edited")
+        if color_edit and (type(value["core_color"]) is not int or not 0 <= value["core_color"] <= 0xFFFFFF):
+            raise ValueError("Invalid main color")
         if any(not isinstance(value[k], list) or not all(isinstance(x, dict) for x in value[k]) for k in LAYOUT_SECTIONS):
             raise ValueError("Invalid layout section")
-    if baseline != layout_sections(current):
+    if {k: baseline[k] for k in LAYOUT_SECTIONS} != layout_sections(current):
         raise ValueError("Layout changed on device since last read; reload before writing")
+    if color_edit and baseline["core_color"] != current["core"].get("color"):
+        raise ValueError("Main color changed on device since last read; reload before writing")
     for section, key, limit in (("buttons","buttonid",128),("displayitems","displayitemid",64)):
         items = draft[section]
         ids = [str(x.get(key, "")) for x in items]
         if len(items) > limit or any(not item for item in ids) or len(set(ids)) != len(ids):
             raise ValueError(f"Invalid or duplicate IDs in {section}")
     changed = {key: draft[key] for key in LAYOUT_SECTIONS if draft[key] != current[key]}
+    if color_edit and draft["core_color"] != baseline["core_color"]:
+        # Never accept a client-supplied core object. Preserve every freshly read field.
+        changed["core"] = {**current["core"], "color": draft["core_color"]}
     if len(json.dumps(changed, ensure_ascii=False, separators=(",",":")).encode()) > MAX_WRITE_BYTES:
         raise ValueError("Layout change exceeds conservative 24 KiB write limit")
     return changed
@@ -85,7 +94,8 @@ def prepare_layout_write(current, expected_id, baseline, draft):
 async def apply_layout(session, address, expected_id, baseline, draft):
     """Single POST of changed sections; always check result using GET.
 
-    Never send broker, Wi-Fi, core or sensor configuration; never automatically
+    Never send broker, Wi-Fi or sensor configuration. Core is sent only for an
+    explicit main-color edit with all other core fields preserved. Never automatically
     retry the POST, even if its response is lost.
     """
     import asyncio
@@ -117,7 +127,7 @@ async def apply_layout(session, address, expected_id, baseline, draft):
         if actual_id != expected_id:
             break
         if all(latest[k] == changed[k] for k in changed):
-            protected_changed = any(latest.get(k) != current.get(k) for k in ("core","brokers","sensors"))
+            protected_changed = any(latest.get(k) != current.get(k) for k in ("core","brokers","sensors","buttons","displayitems") if k not in changed)
             if not protected_changed:
                 return {"verified": True, "config": latest, "changed": list(changed)}
             return {"verified": False, "reason": "Unexpected change in protected settings; inspect panel manually"}

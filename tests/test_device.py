@@ -51,6 +51,18 @@ class WriteTests(unittest.TestCase):
         self.draft["brokers"]=[]
         with self.assertRaises(ValueError):
             prepare_layout_write(self.current,"btn_demo",self.base,self.draft)
+    def test_main_color_only_preserves_core(self):
+        base={**self.base,"core_color":self.current["core"]["color"]}
+        draft={**deepcopy(base),"core_color":0x123456}
+        delta=prepare_layout_write(self.current,"btn_demo",base,draft)
+        self.assertEqual(delta,{"core":{**self.current["core"],"color":0x123456}})
+        draft["core"]={"deviceid":"evil"}
+        with self.assertRaises(ValueError):
+            prepare_layout_write(self.current,"btn_demo",base,draft)
+        del draft["core"]
+        self.current["core"]["color"]=0
+        with self.assertRaises(ValueError):
+            prepare_layout_write(self.current,"btn_demo",base,draft)
     def test_bad_ids_rejected(self):
         self.draft["buttons"].append(deepcopy(self.draft["buttons"][0]))
         with self.assertRaises(ValueError):
@@ -78,6 +90,20 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(session.post.call_args.args[0],"http://192.168.1.50/configsave")
         self.assertEqual(json.loads(session.post.call_args.kwargs["data"]),{"buttons":draft["buttons"]})
         self.assertFalse(session.post.call_args.kwargs["allow_redirects"])
+    async def test_main_color_post_and_verify(self):
+        current=json.loads((root/"examples/demo-config.json").read_text())
+        base={**deepcopy(layout_sections(current)),"core_color":current["core"]["color"]}
+        draft={**deepcopy(base),"core_color":0x123456}
+        latest=deepcopy(current)
+        latest["core"]["color"]=draft["core_color"]
+        session=MagicMock()
+        response=MagicMock(status=200)
+        session.post.return_value.__aenter__=AsyncMock(return_value=response)
+        session.post.return_value.__aexit__=AsyncMock(return_value=False)
+        with patch("studio_test.device.read_config",new=AsyncMock(side_effect=[current,latest])), patch("asyncio.sleep",new=AsyncMock()):
+            result=await apply_layout(session,"192.168.1.50","btn_demo",base,draft)
+        self.assertTrue(result["verified"])
+        self.assertEqual(json.loads(session.post.call_args.kwargs["data"]),{"core":latest["core"]})
     async def test_post_timeout_not_retried(self):
         current=json.loads((root/"examples/demo-config.json").read_text())
         base=deepcopy(layout_sections(current));draft=deepcopy(base)
