@@ -109,3 +109,6 @@ assert.throws(()=>studio.restoreDraft({...savedDraft,core:{deviceid:"wrong"}}),/
 assert.throws(()=>studio.restoreDraft({...savedDraft,buttons:[{buttonid:"3-1",topics:[{brokerid:"absent"}]}]}),/broker/);
 assert.deepEqual(normalize(studio.original),current);
 console.log("Draft restore preserves runtime and protected configuration tests passed");
+studio.writeDiagnostics={available:true,http_status:200,successful_reads:7,sections:[],differences:[{section:"displayitems",item:"3",field:"x",expected:2,actual:10}]};
+assert.ok(studio.diagnosticsPanel().includes("Layout write diagnostics"));
+assert.ok(studio.diagnosticsPanel().includes("writeReport"));

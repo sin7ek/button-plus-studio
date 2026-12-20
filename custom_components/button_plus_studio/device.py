@@ -91,6 +91,47 @@ def prepare_layout_write(current, expected_id, baseline, draft):
         raise ValueError("Layout change exceeds conservative 24 KiB write limit")
     return changed
 
+def layout_diagnostics(expected, actual, before=None):
+    """Report bounded layout differences without exposing MQTT payloads or credentials."""
+    if actual is None:
+        return {"available":False, "sections":[], "differences":[]}
+    differences, sections = [], []
+    safe_values = {"x","y","width","fontsize","round","page","position","align","boxtype","color"}
+    def add(section, item, field, wanted=None, got=None, values=False):
+        if len(differences) >= 100:
+            return
+        entry = {"section":section,"item":str(item)[:40],"field":str(field)[:60]}
+        if values and all(type(v) in (int,float,bool) or v is None for v in (wanted,got)):
+            entry.update(expected=wanted, actual=got)
+        differences.append(entry)
+    for section, key in (("buttons","buttonid"), ("displayitems","displayitemid")):
+        if section not in expected:
+            continue
+        desired, observed = expected[section], actual.get(section, [])
+        sections.append({"section":section,"expected_count":len(desired),"actual_count":len(observed),
+                         "exact":desired==observed,
+                         "unchanged":before is not None and observed==before.get(section)})
+        want = {str(x.get(key)):x for x in desired}
+        have = {str(x.get(key)):x for x in observed}
+        for item, entry in want.items():
+            if item not in have:
+                add(section,item,"missing item")
+                continue
+            for field in sorted(set(entry)|set(have[item])):
+                if field not in entry or field not in have[item] or entry[field]!=have[item][field]:
+                    add(section,item,field,entry.get(field),have[item].get(field),field in safe_values)
+        for item in have.keys()-want.keys():
+            add(section,item,"unexpected item")
+        if desired!=observed and want==have:
+            add(section,"—","item ordering or duplicate IDs")
+    if "core" in expected:
+        sections.append({"section":"core","exact":expected["core"]==actual.get("core"),
+                         "unchanged":before is not None and actual.get("core")==before.get("core")})
+        if expected["core"].get("color")!=actual.get("core",{}).get("color"):
+            add("core","—","color",expected["core"].get("color"),actual.get("core",{}).get("color"),True)
+    protected = [k for k in ("core","brokers","sensors","buttons","displayitems") if before is not None and k not in expected and before.get(k)!=actual.get(k)]
+    return {"available":True,"sections":sections,"differences":differences,"protected_changed":protected}
+
 async def apply_layout(session, address, expected_id, baseline, draft):
     """Single POST of changed sections; always check result using GET.
 
@@ -107,22 +148,26 @@ async def apply_layout(session, address, expected_id, baseline, draft):
         return {"verified": True, "config": current, "changed": []}
     url = config_url(address).removesuffix("/config") + "/configsave"
     post_problem = None
+    post_status = None
     try:
         async with session.post(url, data=json.dumps(changed, ensure_ascii=False, separators=(",",":")).encode(),
                                 headers={"Content-Type":"application/json"}, timeout=aiohttp.ClientTimeout(total=15),
                                 allow_redirects=False) as response:
+            post_status = response.status
             if response.status != 200:
                 post_problem = f"HTTP {response.status}"
     except (aiohttp.ClientError, TimeoutError):
         post_problem = "POST response unavailable"
     # The panel may reinitialize; only retry the safe read operation.
     latest = None
-    for attempt in range(5):
-        await asyncio.sleep(1 if attempt == 0 else 2)
+    successful_reads = 0
+    for delay in (1, 2, 2, 3, 4, 5, 6):
+        await asyncio.sleep(delay)
         try:
             latest = await read_config(session, address)
         except (aiohttp.ClientError, TimeoutError, ValueError):
             continue
+        successful_reads += 1
         actual_id = latest["core"].get("deviceid") or latest["info"].get("id")
         if actual_id != expected_id:
             break
@@ -131,5 +176,10 @@ async def apply_layout(session, address, expected_id, baseline, draft):
             if not protected_changed:
                 return {"verified": True, "config": latest, "changed": list(changed)}
             return {"verified": False, "reason": "Unexpected change in protected settings; inspect panel manually"}
+    if latest is not None and (latest["core"].get("deviceid") or latest["info"].get("id")) != expected_id:
+        latest = None
     return {"verified": False, "reason": (post_problem + "; " if post_problem else "") +
-            "Readback did not confirm exact layout. Do not retry until you read the device again."}
+            ("Readback did not confirm exact layout." if latest is not None else "No readback from the expected device.") +
+            " Do not retry until you read the device again.",
+            "diagnostics":{**layout_diagnostics(changed,latest,current),
+                           "http_status":post_status,"successful_reads":successful_reads}}

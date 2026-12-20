@@ -1,6 +1,6 @@
 # Button+ Studio — development handover
 
-Version: 0.9.1 development preview. Repository: sin7ek/button-plus-studio.
+Version: 0.9.2 development preview. Repository: sin7ek/button-plus-studio.
 
 ## Design decisions
 Keep original firmware and HA MQTT discovery. Studio is a configuration/editor/runtime layer, not a separate broker. Native page navigation; HA performs explicit entity actions. Preserve existing config through import/export. Default runtime disabled. No automatic changes upon install/import.
@@ -34,3 +34,5 @@ Tester reported 0.6.0 works. 0.7.0 adds conditional front/wall appearance rules 
 0.9.0 adds configurable optional MA primary/native fallback entities, current queue provider detection using the HA service response, provider colors per LED, virtual source/quality fields, and live status. Tester supplied real service responses showing OpenSubsonic and Spotify instance IDs, including a different next-track provider. The detector uses current track only, strips provider instances and avoids storing URLs. Unit tests use synthetic examples. Physical validation, restart/reconnect and service timing tests in HA remain pending.
 
 0.9.1 recovery hotfix: external manufacturer web UI save was reported to overwrite the configured layout. Cause not verified. Tester retained exported draft. Added explicit Restore draft against fresh device baseline, restoring buttons/displayitems only and retaining current core, brokers, sensors and HA runtime. Automatic history/combined-backup and navigation troubleshooting remain pending.
+
+0.9.2 diagnostic hotfix: tester reports navigation works, but layout changes after restore/apply trigger a reboot and fail exact readback. Added bounded per-item difference report, successful-read count and HTTP status; extended post-write readback window, no write retry. Firmware cause and physical validation pending.

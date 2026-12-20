@@ -123,3 +123,26 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await apply_layout(session,"192.168.1.50","btn_demo",base,draft)
         session.post.assert_not_called()
+
+class DiagnosticsTests(unittest.TestCase):
+    def test_difference_report(self):
+        from studio_test.device import layout_diagnostics
+        before=json.loads((root/"examples/demo-config.json").read_text())
+        expected=deepcopy(layout_sections(before))
+        actual=deepcopy(before)
+        expected["displayitems"][0]["x"]=20
+        actual["displayitems"][0]["x"]=10
+        expected["buttons"][0]["topics"]=[{"payload":"SECRET"}]
+        result=layout_diagnostics(expected,actual,before)
+        self.assertTrue(result["available"])
+        self.assertNotIn("SECRET",json.dumps(result))
+        self.assertTrue(any(x.get("expected")==20 and x.get("actual")==10 for x in result["differences"]))
+        self.assertTrue(any(x["field"]=="topics" for x in result["differences"]))
+    def test_missing_and_no_readback(self):
+        from studio_test.device import layout_diagnostics
+        before=json.loads((root/"examples/demo-config.json").read_text())
+        actual=deepcopy(before)
+        actual["buttons"]=[]
+        result=layout_diagnostics(layout_sections(before),actual,before)
+        self.assertTrue(any(x["field"]=="missing item" for x in result["differences"]))
+        self.assertFalse(layout_diagnostics(layout_sections(before),None)["available"])

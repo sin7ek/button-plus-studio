@@ -1,6 +1,6 @@
 # Button+ Studio
 
-Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.9.1 is a development preview, not a production-ready HACS release.
+Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.9.2 is a development preview, not a production-ready HACS release.
 
 ## What is implemented
 
@@ -106,3 +106,6 @@ In **Media source detection**, choose the Music Assistant player as primary (if 
 
 ### 0.9.1 restore an exported draft
 After an external configuration change or accidental overwrite, preserve the exported draft file. In Studio, Read device to establish a fresh baseline, download Original backup, then select Restore draft and choose the saved JSON. Only buttons and displayitems from the draft are staged for review. The draft must belong to the same device and use existing brokers. Current core, brokers, sensors and HA runtime profile are preserved. Apply layout uses the normal stale-config check and readback verification. Restore draft never sends a write itself. Do not use ordinary Import JSON for this recovery path; it is export-only.
+
+### 0.9.2 write diagnostics
+When Apply layout cannot verify the result, Studio shows a copyable Layout write diagnostics report with HTTP status, successful GET count, section lengths, whether sections remain unchanged, and differing fields by item ID. Numbers for layout geometry are included; topic contents and credentials are omitted. Readback waits longer after reboot; the POST is never retried automatically. Retain the draft and share the report rather than repeatedly writing.
