@@ -1,0 +1,25 @@
+# Protocol notes
+
+## Actual firmware 3.1.7 observations (user-supplied MQTT screenshots/config)
+
+- Button: `buttonplus/<device>/button/<position>-<page>/pushbutton`
+- Payload: `{"event_type":"shortpress"}` and `{"event_type":"release"}`.
+- Display readback: `buttonplus/<device>/displayitem/<id>/value/state` (numeric text).
+- JSON sections: info, core, buttons, displayitems, brokers, sensors.
+- Device ID: core.deviceid; hardware layout: info.connectors; V1 psram false.
+- Button topic eventtype 0 published on press in configuration examples.
+- Display item topic eventtype 15 sets value from MQTT payload.
+- Default local schema and HA discovery already enabled.
+
+## Community examples (not hardware validated in Studio)
+- Page setting: `buttonplus/<device>/page/set`, payload previous/next/number.
+- A config item on page 0 is global; page 1+ is specific.
+- Manufacturer notes memory and SVG constraints on V1.
+
+References:
+- https://gathering.tweakers.net/forum/list_messages/2201036/13
+- https://ivo.schooneman.net/posts/2026/jun./18/button-het-perfecte-smarthome-dashboard/index.html
+- https://button.plus/blog/119
+- https://contributors.home-assistant.io/frontend/custom-ui/panel/
+
+Studio uses explicit custom display subscriptions so it does not depend on inferred default-schema /set topics. The native firmware config upload endpoint has not been validated; no implementation assumes a path or method. No third-party source code copied.

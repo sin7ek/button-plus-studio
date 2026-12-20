@@ -1,0 +1,233 @@
+{
+  "info": {
+    "id": "btn_demo",
+    "firmware": "3.1.7",
+    "psram": false,
+    "connectors": [
+      {
+        "id": 0,
+        "connector": 1,
+        "type": 2
+      },
+      {
+        "id": 1,
+        "connector": 2,
+        "type": 1
+      },
+      {
+        "id": 2,
+        "connector": 3,
+        "type": 1
+      },
+      {
+        "id": 3,
+        "connector": 4,
+        "type": 1
+      }
+    ]
+  },
+  "core": {
+    "deviceid": "btn_demo",
+    "location": "Demo",
+    "brightness": 80,
+    "color": 16777215,
+    "statusbar": 1
+  },
+  "buttons": [
+    {
+      "buttonid": "1-1",
+      "position": 1,
+      "page": 1,
+      "toplabel": "Previous",
+      "label": "",
+      "svg": "",
+      "longdelay": 40,
+      "longrepeat": 15,
+      "leds": [],
+      "topics": []
+    },
+    {
+      "buttonid": "2-1",
+      "position": 2,
+      "page": 1,
+      "toplabel": "Next",
+      "label": "",
+      "svg": "",
+      "longdelay": 40,
+      "longrepeat": 15,
+      "leds": [],
+      "topics": []
+    },
+    {
+      "buttonid": "3-1",
+      "position": 3,
+      "page": 1,
+      "toplabel": "Blinds",
+      "label": "",
+      "svg": "",
+      "longdelay": 40,
+      "longrepeat": 15,
+      "leds": [],
+      "topics": []
+    },
+    {
+      "buttonid": "4-1",
+      "position": 4,
+      "page": 1,
+      "toplabel": "Lights",
+      "label": "",
+      "svg": "",
+      "longdelay": 40,
+      "longrepeat": 15,
+      "leds": [],
+      "topics": []
+    },
+    {
+      "buttonid": "5-1",
+      "position": 5,
+      "page": 1,
+      "toplabel": "Music",
+      "label": "",
+      "svg": "",
+      "longdelay": 40,
+      "longrepeat": 15,
+      "leds": [],
+      "topics": []
+    },
+    {
+      "buttonid": "6-1",
+      "position": 6,
+      "page": 1,
+      "toplabel": "TV",
+      "label": "",
+      "svg": "",
+      "longdelay": 40,
+      "longrepeat": 15,
+      "leds": [],
+      "topics": []
+    },
+    {
+      "buttonid": "7-1",
+      "position": 7,
+      "page": 1,
+      "toplabel": "Night",
+      "label": "",
+      "svg": "",
+      "longdelay": 40,
+      "longrepeat": 15,
+      "leds": [],
+      "topics": []
+    },
+    {
+      "buttonid": "8-1",
+      "position": 8,
+      "page": 1,
+      "toplabel": "Off",
+      "label": "",
+      "svg": "",
+      "longdelay": 40,
+      "longrepeat": 15,
+      "leds": [],
+      "topics": []
+    }
+  ],
+  "displayitems": [
+    {
+      "displayitemid": "0",
+      "x": 2,
+      "y": 15,
+      "page": 1,
+      "boxtype": 0,
+      "fontsize": 2,
+      "align": 1,
+      "width": 47,
+      "label": "Room",
+      "unit": "\u00b0C",
+      "round": 1,
+      "topics": []
+    },
+    {
+      "displayitemid": "1",
+      "x": 51,
+      "y": 15,
+      "page": 1,
+      "boxtype": 0,
+      "fontsize": 2,
+      "align": 1,
+      "width": 47,
+      "label": "Time",
+      "unit": "",
+      "round": 1,
+      "topics": []
+    },
+    {
+      "displayitemid": "2",
+      "x": 2,
+      "y": 42,
+      "page": 1,
+      "boxtype": 0,
+      "fontsize": 2,
+      "align": 1,
+      "width": 47,
+      "label": "Power",
+      "unit": "W",
+      "round": 1,
+      "topics": []
+    },
+    {
+      "displayitemid": "3",
+      "x": 51,
+      "y": 42,
+      "page": 1,
+      "boxtype": 0,
+      "fontsize": 2,
+      "align": 1,
+      "width": 47,
+      "label": "Price",
+      "unit": "\u20ac/kWh",
+      "round": 1,
+      "topics": []
+    },
+    {
+      "displayitemid": "4",
+      "x": 2,
+      "y": 69,
+      "page": 1,
+      "boxtype": 0,
+      "fontsize": 2,
+      "align": 1,
+      "width": 47,
+      "label": "COP",
+      "unit": "",
+      "round": 1,
+      "topics": []
+    },
+    {
+      "displayitemid": "5",
+      "x": 51,
+      "y": 69,
+      "page": 1,
+      "boxtype": 0,
+      "fontsize": 2,
+      "align": 1,
+      "width": 47,
+      "label": "Outside",
+      "unit": "\u00b0C",
+      "round": 1,
+      "topics": []
+    }
+  ],
+  "brokers": [
+    {
+      "brokerid": "demo",
+      "url": "mqtt://example.invalid",
+      "port": 1883,
+      "username": "",
+      "password": "",
+      "defaultschema": true,
+      "defaultschemalocalstate": true,
+      "hassdiscovery": true
+    }
+  ],
+  "sensors": []
+}

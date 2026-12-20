@@ -1,0 +1,41 @@
+import importlib.util
+from pathlib import Path
+import unittest
+
+spec=importlib.util.spec_from_file_location("model",Path(__file__).parents[1]/"custom_components/button_plus_studio/model.py")
+model=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(model)
+
+class ProtocolTests(unittest.TestCase):
+    def test_confirmed_events(self):
+        for event in ("shortpress","release","click"):
+            self.assertEqual(model.parse_event("buttonplus/btn_demo/button/3-1/pushbutton",'{"event_type":"'+event+'"}'),("btn_demo","3-1",event))
+    def test_no_display_or_bad_payload(self):
+        for topic,payload in [("buttonplus/btn_demo/displayitem/2/value/state","2975"),("buttonplus/id/button/3-1/pushbutton","bad"),("buttonplus/id/button/3-1/pushbutton","[]"),("buttonplus/id/button/3-1/pushbutton",'{"event_type":"oops"}')]:
+            self.assertIsNone(model.parse_event(topic,payload))
+    def test_profile_disabled_default(self):
+        profile=model.validate_profile({"device_id":"test","password":"secret","bindings":[{"button":"3-1","event":"shortpress","entity":"light.living","service":"light.toggle"}]})
+        self.assertNotIn("password",profile)
+        self.assertIsNone(model.matching_action(profile,"3-1","shortpress"))
+        profile["enabled"]=True
+        self.assertEqual(model.matching_action(profile,"3-1","shortpress")["entity"],"light.living")
+        self.assertIsNone(model.matching_action(profile,"3-1","release"))
+    def test_invalid_action(self):
+        with self.assertRaises(ValueError):
+            model.validate_profile({"device_id":"test","bindings":[{"button":"3-1","event":"click","entity":"light.living","service":"homeassistant.restart"}]})
+    def test_wrong_domain(self):
+        with self.assertRaises(ValueError):
+            model.validate_profile({"device_id":"test","bindings":[{"button":"3-1","event":"click","entity":"switch.living","service":"light.toggle"}]})
+    def test_no_wildcards(self):
+        for value in ("+", "#", "foo/bar"):
+            with self.assertRaises(ValueError):model.device_id(value)
+    def test_duplicates(self):
+        b={"button":"3-1","event":"click","entity":"light.living","service":"light.toggle"}
+        with self.assertRaises(ValueError):
+            model.validate_profile({"device_id":"test","bindings":[b,b]})
+    def test_custom_topic(self):
+        self.assertEqual(model.display_topic("btn_test","2"),"buttonplus/studio/btn_test/display/2")
+        self.assertEqual(model.display_payload("unavailable"),"—")
+        self.assertEqual(model.display_payload("1704"),"1704")
+
+if __name__=="__main__":unittest.main()
