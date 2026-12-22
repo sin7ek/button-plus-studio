@@ -1,6 +1,6 @@
 # Button+ Studio
 
-Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.9.2 is a development preview, not a production-ready HACS release.
+Experimental configuration and runtime layer for Button+ wall panels in Home Assistant. Uses the existing MQTT integration; does not replace the manufacturer firmware. Version 0.9.3 is a development preview, not a production-ready HACS release.
 
 ## What is implemented
 
@@ -109,3 +109,7 @@ After an external configuration change or accidental overwrite, preserve the exp
 
 ### 0.9.2 write diagnostics
 When Apply layout cannot verify the result, Studio shows a copyable Layout write diagnostics report with HTTP status, successful GET count, section lengths, whether sections remain unchanged, and differing fields by item ID. Numbers for layout geometry are included; topic contents and credentials are omitted. Readback waits longer after reboot; the POST is never retried automatically. Retain the draft and share the report rather than repeatedly writing.
+
+## Release notes
+
+The version button in the Studio header opens the packaged local version history. See [CHANGELOG.md](CHANGELOG.md) for all releases. The panel displays installed-version notes without external requests. GitHub CI publishes versioned releases with the latest notes after tests pass on main, for HACS update notifications. This remains a development preview. When publishing a new version, update manifest.json, const.py, studio.js and append a new top entry in www/changelog.json, then run `python scripts/changelog.py`. CI checks the version and generated Markdown; already published release tags are not rewritten.

@@ -21,3 +21,37 @@ jobs:
       - run: node --check custom_components/button_plus_studio/www/studio.js
       - run: node tests/test_editor.cjs
       - run: python -c "import json,pathlib; [json.loads(p.read_text()) for p in pathlib.Path('.').rglob('*.json')]"
+      - run: python scripts/changelog.py --check
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: studio-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Publish release notes for HACS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python scripts/changelog.py --check
+          version="$(python -c 'import json; print(json.load(open("custom_components/button_plus_studio/manifest.json"))["version"])')"
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already published; bump the version for new release notes."
+            exit 0
+          fi
+          existing="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")"
+          if [ -n "$existing" ]; then
+            echo "Existing tag without release; resolve manually to avoid attaching notes to a different commit."
+            exit 1
+          fi
+          python scripts/changelog.py --latest > /tmp/button-plus-release-notes.md
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Button+ Studio $tag" --notes-file /tmp/button-plus-release-notes.md

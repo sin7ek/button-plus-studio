@@ -112,3 +112,15 @@ console.log("Draft restore preserves runtime and protected configuration tests p
 studio.writeDiagnostics={available:true,http_status:200,successful_reads:7,sections:[],differences:[{section:"displayitems",item:"3",field:"x",expected:2,actual:10}]};
 assert.ok(studio.diagnosticsPanel().includes("Layout write diagnostics"));
 assert.ok(studio.diagnosticsPanel().includes("writeReport"));
+const history=JSON.parse(fs.readFileSync(path.join(__dirname,"../custom_components/button_plus_studio/www/changelog.json"),"utf8"));
+studio.changelogEntries=history;
+studio.changelogOpen=true;
+const changelogPanel=studio.changelogPanel();
+assert.ok(changelogPanel.includes("Version history"));
+assert.ok(changelogPanel.includes("v0.9.3 · installed"));
+assert.ok(changelogPanel.includes("v0.1.0"));
+assert.ok(changelogPanel.includes("Full changelog on GitHub"));
+studio.changelogEntries=[{version:"0.9.3",changes:["<script>alert(1)</script>"]}];
+assert.ok(studio.changelogContent().includes("&lt;script&gt;"));
+assert.ok(!studio.changelogContent().includes("<script>"));
+console.log("Changelog panel and escaping tests passed");

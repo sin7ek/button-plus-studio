@@ -1,0 +1,74 @@
+[
+  {
+    "version": "0.9.3",
+    "date": "2026-12-22",
+    "changes": [
+      "Added version history to the Home Assistant sidebar panel, accessible from the version button.",
+      "Added a repository changelog and automatic GitHub release notes for HACS updates after CI passes."
+    ],
+    "notes": ["Documentation and UI only. No runtime or firmware configuration changes."]
+  },
+  {
+    "version": "0.9.2",
+    "date": "2026-12-21",
+    "changes": [
+      "Added layout write diagnostics with HTTP status, successful readback count, section counts and differences per item.",
+      "Extended post-write readback waiting to allow the device to settle after reboot; no automatic POST retries."
+    ],
+    "notes": ["Readback mismatch remains a blocking error; the report omits MQTT payloads and broker credentials."]
+  },
+  {
+    "version": "0.9.1",
+    "date": "2026-12-21",
+    "changes": [
+      "Added Restore draft using a newly read device baseline.",
+      "Restore stages only buttons and display items, preserving current core, brokers, sensors and HA runtime."
+    ]
+  },
+  {
+    "version": "0.9.0",
+    "date": "2026-12-20",
+    "changes": [
+      "Added optional Music Assistant primary player and native HA fallback player.",
+      "Detect current queue stream provider and quality; automatically color front or wall LEDs.",
+      "Added virtual provider, source and stream-quality attributes for display fields and dynamic labels."
+    ],
+    "notes": ["Music Assistant is optional. Native quality-sensor fallback and virtual pages are not yet implemented."]
+  },
+  {
+    "version": "0.8.0",
+    "changes": ["Added grouped media actions, live source/EQ selectors and optional restricted cycling.", "Added repeat/shuffle, explicit playback and power actions, and configured-event overview."]
+  },
+  {
+    "version": "0.7.0",
+    "changes": ["Added conditional LED colors and independent brightness, dynamic labels/icons and scalar attribute formatting.", "Added bounded volume and dim actions, repeat throttling, Learn mode and resource counts with optional HA heap sensor."]
+  },
+  {
+    "version": "0.6.0",
+    "changes": ["Added native RGB and brightness commands per LED side, legacy binding migration and explicit global text-color editing."]
+  },
+  {
+    "version": "0.5.1",
+    "changes": ["Added per-event runtime results, direct HA action testing and explicit LED publish testing."]
+  },
+  {
+    "version": "0.5.0",
+    "changes": ["Added searchable entity pickers, page templates, built-in SVG icons, passive device discovery and editor cleanup."]
+  },
+  {
+    "version": "0.4.0",
+    "changes": ["Added drag/resize, page duplication and deletion, RGB state rules and preview."]
+  },
+  {
+    "version": "0.3.0",
+    "changes": ["Added explicit partial layout writes with stale-config preflight, protected sections and readback verification."]
+  },
+  {
+    "version": "0.2.0",
+    "changes": ["Added local device reads, saved runtime profiles and live display feedback."]
+  },
+  {
+    "version": "0.1.0",
+    "changes": ["Initial development preview with the HA sidebar editor, JSON import/export and MQTT-based runtime."]
+  }
+]
